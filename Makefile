@@ -3,7 +3,7 @@ SDL2_DIR ?= C:/SDL2
 ARCH     ?= x64
 
 CXX      := g++
-TARGET   := build/app.exe
+TARGET   := build/SpriteEditor.exe
 SRCS     := $(wildcard src/*.cpp)
 OBJS     := $(patsubst src/%.cpp,build/obj/%.o,$(SRCS))
 
