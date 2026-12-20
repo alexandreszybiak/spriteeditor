@@ -12,10 +12,13 @@
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
-//   Paint:   left-drag inside a tileset (brush paints, eraser clears to transparent); inside a
-//            tilemap, paints the tileset tile each cell shows (empty cells are skipped)
+//   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
+//            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
+//            The selection can be painted even where other windows cover it; another window
+//            only where no other window overlaps it, which makes it the current selection
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
-//            tilemap that uses that tileset to place it
+//            tilemap that uses that tileset to place it (same rule as Paint: the selected
+//            tilemap even where covered, another only where nothing overlaps it)
 //   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -76,11 +79,39 @@ int main(int, char**) {
     Tool tool = Tool::Brush;
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
-    int pickTileset = 0;   // TileEdit: id of the tileset the picked tile is from, 0 if none picked
+    int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
     int pickTile = -1;     // and the tile's index in it
+    // Index of the only window whose canvas holds world pixel (wx, wy), -1 if none or several.
+    auto soleWindowAt = [&](int wx, int wy) {
+        int found = -1;
+        for (int i = 0; i < (int)tilesets.size(); ++i)
+            if (tilesets[i].contains(wx, wy)) {
+                if (found >= 0) return -1;
+                found = i;
+            }
+        return found;
+    };
     // TileEdit paints only on tilemaps that use the tileset the picked tile comes from.
     auto canPlaceOn = [&](const Tileset& t) {
         return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
+    };
+    // Window a Brush / Eraser / TileEdit stroke starting at world pixel (wx, wy) acts on, given
+    // `hit`, the topmost window part under the mouse; -1 if none. The current layer, even where
+    // other windows cover it; else the window clicked, where no other window overlaps it and
+    // the tool has something to act on there (it then becomes the current layer).
+    auto strokeTarget = [&](int wx, int wy, Hit hit) {
+        if (hit.part == Part::Title) return -1;
+        int cur = findWindow(tilesets, selection);
+        if (cur >= 0 && tilesets[cur].contains(wx, wy) &&
+            (tool != Tool::TileEdit || canPlaceOn(tilesets[cur])))
+            return cur;
+        int sole = soleWindowAt(wx, wy);
+        if (sole < 0 || hit.index != sole || hit.part != Part::Body) return -1;
+        const Tileset& t = tilesets[sole];
+        int sx, sy;
+        bool ok = tool == Tool::TileEdit ? canPlaceOn(t)
+                : t.paintable() || t.sourcePixel(wx, wy, findTileset(tilesets, t.tilesetId), sx, sy);
+        return ok ? sole : -1;
     };
 
     bool running = true;
@@ -247,6 +278,22 @@ int main(int, char**) {
                         selection = i >= 0 ? WindowRef{tilesets[i].kind, tilesets[i].id} : WindowRef{};
                         break;
                     }
+                    if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::TileEdit) {
+                        // Start a stroke on the current layer, or on a window it is allowed to
+                        // switch to; the window stays where it is in the window order.
+                        int px, py;
+                        worldPixel(mx, my, px, py);
+                        int target = strokeTarget(px, py, hit);
+                        if (target >= 0) {
+                            Tileset& t = tilesets[target];
+                            selection = WindowRef{t.kind, t.id};
+                            paintTarget = target;
+                            if (tool == Tool::TileEdit) t.lineCells(px, py, px, py, pickTile);
+                            else                        paintPixels(t, px, py, px, py);
+                            lastPx = px; lastPy = py;
+                            break;
+                        }
+                    }
                     if (hit.index < 0) break;
                     // Clicking anywhere on a window brings it to the front.
                     std::rotate(tilesets.begin() + hit.index, tilesets.begin() + hit.index + 1,
@@ -259,20 +306,9 @@ int main(int, char**) {
                         Tileset& t = tilesets[top];
                         int px, py;
                         worldPixel(mx, my, px, py);
-                        if (tool == Tool::TileEdit) {
-                            if (t.paintable()) {  // pick the tile under the mouse
-                                int index = t.tileIndexAt(px, py);
-                                if (index >= 0) { pickTileset = t.id; pickTile = index; }
-                            } else if (canPlaceOn(t)) {
-                                paintTarget = top;
-                                t.lineCells(px, py, px, py, pickTile);
-                                lastPx = px; lastPy = py;
-                            }
-                        } else if (tool == Tool::Brush || tool == Tool::Eraser) {
-                            // On a tilemap, paint into the tileset tile under the cell.
-                            paintTarget = top;
-                            paintPixels(t, px, py, px, py);
-                            lastPx = px; lastPy = py;
+                        if (tool == Tool::TileEdit && t.paintable()) {  // pick the tile under the mouse
+                            int index = t.tileIndexAt(px, py);
+                            if (index >= 0) { pickTileset = t.id; pickTile = index; }
                         }
                     }
                 }
@@ -401,24 +437,33 @@ int main(int, char**) {
                     dragTarget < 0 && paintTarget < 0;
         bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w);  // side panels
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
-        // The window whose canvas the tool would act on: the one being painted, or the one under
-        // an idle mouse.
-        int aimIndex = paintTarget >= 0 ? paintTarget : hover.part == Part::Body ? hover.index : -1;
-        const Tileset* aim = aimIndex >= 0 && !overUI &&
-                             tilesets[aimIndex].contains(hoverPx, hoverPy) ? &tilesets[aimIndex] : nullptr;
         const bool tileTool = tool == Tool::TileEdit;
         const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser;
+        // The window whose canvas the tool would act on: the one being painted, or under an idle
+        // mouse (off title bars) the stroke target for brush / eraser / tile edit, else the
+        // topmost window.
+        bool canAim = idle && !overUI && hover.part != Part::Title;
+        int strokeIndex = canAim && (paintTool || tileTool) ? strokeTarget(hoverPx, hoverPy, hover) : -1;
+        int aimIndex = paintTarget >= 0 ? paintTarget
+                     : !canAim ? -1
+                     : strokeIndex >= 0 ? strokeIndex
+                     : hover.part == Part::Body ? hover.index : -1;
+        const Tileset* aim = aimIndex >= 0 && !overUI &&
+                             tilesets[aimIndex].contains(hoverPx, hoverPy) ? &tilesets[aimIndex] : nullptr;
+        // Whether a stroke is (or a click would start one) on the aimed window.
+        bool strokeAim = aim && (aimIndex == paintTarget || aimIndex == strokeIndex);
         // Brush / eraser on pixels: a tileset's, or on a tilemap those of the tile its cell shows.
         int srcPx, srcPy;
-        bool overTileset = aim && paintTool &&
+        bool overTileset = aim && paintTool && strokeAim &&
             (aim->paintable() ||
              aim->sourcePixel(hoverPx, hoverPy, findTileset(tilesets, aim->tilesetId), srcPx, srcPy));
-        bool paintBlocked = aim && paintTool && !overTileset;  // tilemap: empty cell, no tileset
+        // Another window where windows overlap, or a tilemap's empty cell / missing tileset.
+        bool paintBlocked = aim && paintTool && !overTileset;
         // Select: the window a click would select (its title bar drags instead, as with any tool).
         int selectHover = tool == Tool::Select && idle && !overUI && hover.part != Part::Title
                         ? pickWindow(tilesets, hoverPx, hoverPy) : -1;
         bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
-        bool placingTile = aim && tileTool && canPlaceOn(*aim);   // TileEdit over a matching tilemap
+        bool placingTile = aim && tileTool && strokeAim && canPlaceOn(*aim);  // over a tilemap it can place on
         bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
         SDL_Cursor* want = (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : hover.part == Part::Title ? grabCursor
