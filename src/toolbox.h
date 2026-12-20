@@ -60,5 +60,7 @@ struct Toolbox {
 
 // Top-left HUD (right of the toolbox): zoom level and the current brush color, or with the
 // TileEdit tool the picked tile (`pickSrc` is its tileset, nullptr when no tile is picked).
+// `status`, if not nullptr, is a short message (such as SAVED) shown in a box below, in red
+// when `statusError`.
 void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
-             const Tileset* pickSrc, int pickIndex);
+             const Tileset* pickSrc, int pickIndex, const char* status, bool statusError);

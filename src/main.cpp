@@ -79,12 +79,14 @@ int main(int, char**) {
     const std::string saveFile = savePath();
     if (loadProject(renderer, saveFile, tilesets, nextTilesetId, nextTileMapId))
         std::printf("Loaded %s\n", saveFile.c_str());
-    Uint32 titleResetAt = 0;  // when to put the window title back after a save message, 0: never
-    // Show `msg` in the window title for a couple of seconds.
-    auto flashTitle = [&](const std::string& msg) {
-        SDL_SetWindowTitle(window, ("SpriteEditor - " + msg).c_str());
-        titleResetAt = SDL_GetTicks() + 2000;
-        if (titleResetAt == 0) titleResetAt = 1;
+    const char* status = nullptr;  // HUD message after a save, nullptr when none is shown
+    bool statusError = false;
+    Uint32 statusUntil = 0;        // SDL_GetTicks() time the message disappears
+    // Show `msg` in the HUD for a couple of seconds.
+    auto flashStatus = [&](const char* msg, bool error) {
+        status = msg;
+        statusError = error;
+        statusUntil = SDL_GetTicks() + 2000;
     };
     ContextMenu menu;
     LayersPanel layers;
@@ -433,8 +435,10 @@ int main(int, char**) {
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_s:
-                    if (e.key.keysym.mod & KMOD_CTRL)
-                        flashTitle(saveProject(saveFile, tilesets) ? "saved" : "SAVE FAILED");
+                    if (e.key.keysym.mod & KMOD_CTRL) {
+                        bool ok = saveProject(saveFile, tilesets);
+                        flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
+                    }
                     break;
                 case SDLK_F2: {  // rename the current layer in the layers panel
                     int i = findWindow(tilesets, selection);
@@ -467,10 +471,7 @@ int main(int, char**) {
             }
         }
 
-        if (titleResetAt && SDL_TICKS_PASSED(SDL_GetTicks(), titleResetAt)) {
-            SDL_SetWindowTitle(window, "SpriteEditor");
-            titleResetAt = 0;
-        }
+        if (status && SDL_TICKS_PASSED(SDL_GetTicks(), statusUntil)) status = nullptr;
 
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = (float)(now - last) / (float)SDL_GetPerformanceFrequency();
@@ -607,7 +608,7 @@ int main(int, char**) {
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
         int layerHover = !menu.open && !modal ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
         layers.draw(renderer, w, h, tilesets, layerHover, selIndex);
-        drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile);
+        drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile, status, statusError);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);
         if (mapDialog.open) mapDialog.draw(renderer, w, h);

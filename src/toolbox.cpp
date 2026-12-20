@@ -87,7 +87,7 @@ void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSw
 }
 
 void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
-             const Tileset* pickSrc, int pickIndex) {
+             const Tileset* pickSrc, int pickIndex, const char* status, bool statusError) {
     char label[32];
     if (!tileTool)    std::snprintf(label, sizeof label, "ZOOM %dx", zoom);
     else if (pickSrc) std::snprintf(label, sizeof label, "ZOOM %dx  TILE %d", zoom, pickIndex);
@@ -114,4 +114,13 @@ void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
     }
     SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
     SDL_RenderDrawRect(r, &sw);
+
+    if (status) {
+        SDL_Rect box{bg.x, bg.y + bg.h + pad, textWidth(status, FONT_SCALE) + 2 * pad, bg.h};
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
+        SDL_RenderFillRect(r, &box);
+        if (statusError) SDL_SetRenderDrawColor(r, 255, 110, 110, 255);
+        else             SDL_SetRenderDrawColor(r, 130, 220, 140, 255);
+        drawText(r, status, box.x + pad, box.y + pad, FONT_SCALE);
+    }
 }
