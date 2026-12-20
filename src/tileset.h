@@ -84,6 +84,10 @@ struct Tileset {
 bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, int wy,
                    int tile, int cols, int rows);
 
+// Tileset only: create the streaming texture its w x h pixels are drawn from, and mark it dirty
+// so they get uploaded. False (and logged) if SDL fails.
+bool createTexture(SDL_Renderer* r, Tileset& t);
+
 // Add an empty tilemap window using tileset `tilesetId`, whose tiles are `tile` px, top-left at
 // world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
 void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile);

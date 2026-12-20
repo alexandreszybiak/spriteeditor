@@ -21,6 +21,8 @@
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it)
+//   Save:    Ctrl+S saves every tileset and tilemap (content, name, position, order) to
+//            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
 //   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -28,6 +30,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 #include "camera.h"
 #include "config.h"
@@ -35,6 +38,7 @@
 #include "grid.h"
 #include "layers_panel.h"
 #include "menu.h"
+#include "save.h"
 #include "tileset.h"
 #include "toolbox.h"
 #include "window_view.h"
@@ -72,6 +76,16 @@ int main(int, char**) {
     std::vector<Tileset> tilesets;  // tilesets and tilemaps, back to front: the last is on top
     int nextTilesetId = 1;
     int nextTileMapId = 1;
+    const std::string saveFile = savePath();
+    if (loadProject(renderer, saveFile, tilesets, nextTilesetId, nextTileMapId))
+        std::printf("Loaded %s\n", saveFile.c_str());
+    Uint32 titleResetAt = 0;  // when to put the window title back after a save message, 0: never
+    // Show `msg` in the window title for a couple of seconds.
+    auto flashTitle = [&](const std::string& msg) {
+        SDL_SetWindowTitle(window, ("SpriteEditor - " + msg).c_str());
+        titleResetAt = SDL_GetTicks() + 2000;
+        if (titleResetAt == 0) titleResetAt = 1;
+    };
     ContextMenu menu;
     LayersPanel layers;
     NewTilesetDialog dialog;
@@ -418,6 +432,10 @@ int main(int, char**) {
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
+                case SDLK_s:
+                    if (e.key.keysym.mod & KMOD_CTRL)
+                        flashTitle(saveProject(saveFile, tilesets) ? "saved" : "SAVE FAILED");
+                    break;
                 case SDLK_F2: {  // rename the current layer in the layers panel
                     int i = findWindow(tilesets, selection);
                     if (i >= 0) {
@@ -447,6 +465,11 @@ int main(int, char**) {
                 if (e.key.keysym.sym == SDLK_SPACE) spaceHeld = false;
                 break;
             }
+        }
+
+        if (titleResetAt && SDL_TICKS_PASSED(SDL_GetTicks(), titleResetAt)) {
+            SDL_SetWindowTitle(window, "SpriteEditor");
+            titleResetAt = 0;
         }
 
         Uint64 now = SDL_GetPerformanceCounter();

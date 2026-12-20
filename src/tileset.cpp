@@ -72,13 +72,19 @@ bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, 
     t.name = "Tileset " + std::to_string(id);
     t.x = wx; t.y = wy; t.tile = tile; t.w = tile * cols; t.h = tile * rows;
     t.pixels.assign((size_t)t.w * t.h, SDL_Color{0, 0, 0, 0});
+    if (!createTexture(r, t)) return false;
+    sets.push_back(std::move(t));
+    return true;
+}
+
+bool createTexture(SDL_Renderer* r, Tileset& t) {
     t.tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, t.w, t.h);
     if (!t.tex) {
         std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
         return false;
     }
     SDL_SetTextureBlendMode(t.tex, SDL_BLENDMODE_BLEND);
-    sets.push_back(std::move(t));
+    t.dirty = true;  // its pixels are uploaded before the next frame is drawn
     return true;
 }
 

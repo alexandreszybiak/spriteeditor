@@ -1,0 +1,186 @@
+#include "save.h"
+#include "config.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <utility>
+
+namespace fs = std::filesystem;
+
+// File layout, all integers little-endian:
+//   "SPRS", u32 version, u32 window count, then per window, back to front:
+//   u8 kind (0 Tileset, 1 TileMap), i32 id, u32 name length, name bytes (UTF-8),
+//   i32 x, y, w, h, tile, then
+//     Tileset: w * h RGBA pixels, 4 bytes each, row by row
+//     TileMap: i32 tileset id, then cols * rows i32 tile indices, row by row (-1: empty)
+static const char MAGIC[4] = {'S', 'P', 'R', 'S'};
+constexpr uint32_t VERSION = 1;
+constexpr uint32_t MAX_NAME = 256;  // bytes; far more than the rename field allows
+
+namespace {
+
+struct Writer {
+    std::ofstream out;
+    void bytes(const void* p, size_t n) { out.write(static_cast<const char*>(p), (std::streamsize)n); }
+    void u8(uint8_t v) { bytes(&v, 1); }
+    void u32(uint32_t v) {
+        unsigned char b[4] = {(unsigned char)v, (unsigned char)(v >> 8),
+                              (unsigned char)(v >> 16), (unsigned char)(v >> 24)};
+        bytes(b, 4);
+    }
+    void i32(int v) { u32((uint32_t)v); }
+};
+
+struct Reader {
+    std::ifstream in;
+    bool ok = true;  // false once a read runs past the end of the file
+    void bytes(void* p, size_t n) {
+        if (ok && !in.read(static_cast<char*>(p), (std::streamsize)n)) ok = false;
+    }
+    uint8_t u8() { uint8_t v = 0; bytes(&v, 1); return v; }
+    uint32_t u32() {
+        unsigned char b[4] = {};
+        bytes(b, 4);
+        return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+    }
+    int i32() { return (int)u32(); }
+};
+
+}  // namespace
+
+std::string savePath() {
+    std::string dir;
+    if (char* base = SDL_GetBasePath()) {  // ends with a separator
+        dir = base;
+        SDL_free(base);
+    }
+    return dir + "saves/project.sprs";
+}
+
+bool saveProject(const std::string& path, const std::vector<Tileset>& sets) {
+    std::error_code ec;
+    fs::path target = fs::u8path(path);
+    fs::create_directories(target.parent_path(), ec);
+    if (ec) {
+        std::fprintf(stderr, "Save failed: cannot create %s: %s\n",
+                     target.parent_path().u8string().c_str(), ec.message().c_str());
+        return false;
+    }
+    fs::path tmp = target;
+    tmp += ".tmp";
+
+    Writer w;
+    w.out.open(tmp, std::ios::binary | std::ios::trunc);
+    if (!w.out) {
+        std::fprintf(stderr, "Save failed: cannot write %s\n", tmp.u8string().c_str());
+        return false;
+    }
+    w.bytes(MAGIC, 4);
+    w.u32(VERSION);
+    w.u32((uint32_t)sets.size());
+    for (const Tileset& t : sets) {
+        w.u8(t.paintable() ? 0 : 1);
+        w.i32(t.id);
+        w.u32((uint32_t)t.name.size());
+        w.bytes(t.name.data(), t.name.size());
+        w.i32(t.x); w.i32(t.y); w.i32(t.w); w.i32(t.h); w.i32(t.tile);
+        if (t.paintable()) {
+            static_assert(sizeof(SDL_Color) == 4, "pixels are written as 4-byte RGBA");
+            w.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
+        } else {
+            w.i32(t.tilesetId);
+            for (int index : t.tiles) w.i32(index);
+        }
+    }
+    w.out.close();
+    if (!w.out) {
+        std::fprintf(stderr, "Save failed: error writing %s\n", tmp.u8string().c_str());
+        fs::remove(tmp, ec);
+        return false;
+    }
+    fs::rename(tmp, target, ec);  // replaces the previous save
+    if (ec) {
+        std::fprintf(stderr, "Save failed: cannot replace %s: %s\n",
+                     target.u8string().c_str(), ec.message().c_str());
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>& sets,
+                 int& nextTilesetId, int& nextTileMapId) {
+    sets.clear();
+    fs::path file = fs::u8path(path);
+    std::error_code ec;
+    if (!fs::exists(file, ec)) return false;  // nothing saved yet
+
+    Reader rd;
+    rd.in.open(file, std::ios::binary);
+    std::vector<Tileset> loaded;
+    // Log why the file is rejected, drop what was read so far and start empty.
+    auto fail = [&](const char* why) {
+        std::fprintf(stderr, "Cannot load %s: %s\n", file.u8string().c_str(), why);
+        for (Tileset& t : loaded) SDL_DestroyTexture(t.tex);
+        return false;
+    };
+    if (!rd.in) return fail("cannot open the file");
+
+    char magic[4] = {};
+    rd.bytes(magic, 4);
+    if (!rd.ok || !std::equal(magic, magic + 4, MAGIC)) return fail("not a SpriteEditor save");
+    if (rd.u32() != VERSION) return fail("unsupported save version");
+    uint32_t count = rd.u32();
+    if (!rd.ok) return fail("file is truncated");
+
+    std::set<std::pair<int, int>> ids;  // (kind, id), to catch duplicates
+    int maxTileset = 0, maxTileMap = 0;
+    for (uint32_t n = 0; n < count; ++n) {
+        Tileset t;
+        uint8_t kind = rd.u8();
+        if (kind > 1) return fail("unknown window kind");
+        t.kind = kind == 0 ? Tileset::Kind::Tileset : Tileset::Kind::TileMap;
+        t.id = rd.i32();
+        uint32_t nameLen = rd.u32();
+        if (!rd.ok) return fail("file is truncated");
+        if (nameLen > MAX_NAME) return fail("window name is too long");
+        t.name.resize(nameLen);
+        rd.bytes(&t.name[0], nameLen);
+        t.x = rd.i32(); t.y = rd.i32(); t.w = rd.i32(); t.h = rd.i32(); t.tile = rd.i32();
+        if (!rd.ok) return fail("file is truncated");
+
+        if (t.id < 1 || !ids.insert({kind, t.id}).second) return fail("bad or duplicate window id");
+        if (t.tile < 1 || t.tile > MAX_TILE_SIZE) return fail("bad tile size");
+        if (t.w < t.tile || t.h < t.tile || t.w % t.tile || t.h % t.tile)
+            return fail("window size is not a whole number of tiles");
+        if (t.cols() > MAX_TILES || t.rows() > MAX_TILES) return fail("window has too many tiles");
+
+        if (t.paintable()) {
+            if (t.w > MAX_TILESET_PX || t.h > MAX_TILESET_PX) return fail("tileset is too large");
+            t.pixels.resize((size_t)t.w * t.h);
+            rd.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
+            if (!rd.ok) return fail("file is truncated");
+            if (!createTexture(r, t)) return fail("cannot create a texture");
+            if (t.id > maxTileset) maxTileset = t.id;
+        } else {
+            t.tilesetId = rd.i32();
+            t.tiles.resize((size_t)t.tileCount());
+            for (int& index : t.tiles) {
+                index = rd.i32();
+                if (index < Tileset::EMPTY_TILE) return fail("bad tile index");
+            }
+            if (!rd.ok) return fail("file is truncated");
+            t.dirty = false;
+            if (t.id > maxTileMap) maxTileMap = t.id;
+        }
+        loaded.push_back(std::move(t));
+    }
+
+    sets = std::move(loaded);
+    nextTilesetId = maxTileset + 1;
+    nextTileMapId = maxTileMap + 1;
+    return true;
+}
