@@ -1,0 +1,11 @@
+{
+    // IntelliSense comes from c_cpp_properties.json; keep Makefile Tools from overriding it.
+    "C_Cpp.default.configurationProvider": "",
+    "makefile.configureOnOpen": false,
+    "files.associations": {
+        "*.d": "makefile"
+    },
+    "files.exclude": {
+        "build/obj": true
+    }
+}

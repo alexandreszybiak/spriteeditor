@@ -1,0 +1,17 @@
+{
+    "version": 4,
+    "configurations": [
+        {
+            "name": "MinGW (w64devkit) + SDL2",
+            "compilerPath": "C:/raylib/w64devkit/bin/g++.exe",
+            "intelliSenseMode": "windows-gcc-x64",
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "includePath": [
+                "${workspaceFolder}/src",
+                "C:/SDL2/include"
+            ],
+            "defines": ["SDL_MAIN_HANDLED"]
+        }
+    ]
+}
