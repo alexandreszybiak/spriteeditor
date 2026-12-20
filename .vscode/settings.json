@@ -2,6 +2,9 @@
     // IntelliSense comes from c_cpp_properties.json; keep Makefile Tools from overriding it.
     "C_Cpp.default.configurationProvider": "",
     "makefile.configureOnOpen": false,
+    // Hide the "Run/Debug C/C++ File" button: it compiles only the open file and
+    // writes a "build active file" task into tasks.json. Use F5 instead.
+    "C_Cpp.debugShortcut": false,
     "files.associations": {
         "*.d": "makefile"
     },
