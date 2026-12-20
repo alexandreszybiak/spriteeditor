@@ -4,6 +4,8 @@
 //   Zoom:    integer levels 1x-8x; mouse wheel (around the cursor); +/- keys (around screen center)
 //   Menu:    right-click (without dragging) > Add Tileset, which asks for the tile size and the
 //            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
+//            right-click > Add TileMap, which asks which existing tileset the tilemap uses
+//            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
 //   Brush:   left-drag inside a tileset        1-8: pick brush color
 //   Home:    reset view        F11: toggle fullscreen        Esc: close menu / quit
 #define SDL_MAIN_HANDLED
@@ -22,6 +24,7 @@ constexpr float KEY_PAN_SPEED  = 800.0f; // screen px per second
 constexpr int   MAX_TILE_SIZE  = 256;    // New Tileset dialog limits
 constexpr int   MAX_TILES      = 256;    // per side
 constexpr int   MAX_TILESET_PX = 4096;   // per side, so the texture fits on any GPU
+constexpr int   TILEMAP_TILES  = 16;     // new tilemap size in tiles per side (placeholder)
 constexpr int   CHECKER        = 4;      // transparency checkerboard cell size in tileset pixels
 constexpr int   DRAG_THRESHOLD = 4;      // right-button movement (px) before a click becomes a pan
 constexpr int   FONT_SCALE     = 2;      // HUD/menu text: each font pixel is this many screen px
@@ -62,20 +65,37 @@ struct Camera {
     }
 };
 
-// A pixel canvas placed in the world. (x, y) is its top-left corner in world pixels.
+// A window placed in the world. (x, y) is its top-left corner in world pixels.
+// A Tileset is a pixel canvas you paint in; a TileMap is a grid of cells, each showing one tile of a Tileset.
 struct Tileset {
-    int id = 0;  // shown in the title bar
+    enum class Kind { Tileset, TileMap };
+    Kind kind = Kind::Tileset;
+    int id = 0;  // shown in the title bar, counted per kind
+    int tilesetId = 0;  // TileMap only: id of the Tileset it uses (ids are stable, indices are not)
     int x = 0, y = 0, w = 0, h = 0;
     int tile = 16;  // tile size in pixels; w and h are whole multiples of it
+    // TileMap only: one entry per cell, row by row (cols() * rows()). Each is the index of a tile
+    // in the Tileset, counted row by row from its top-left tile; EMPTY_TILE shows nothing.
+    std::vector<int> tiles;
+    static constexpr int EMPTY_TILE = -1;
     std::vector<SDL_Color> pixels;  // RGBA bytes in memory order, matches SDL_PIXELFORMAT_RGBA32
     SDL_Texture* tex = nullptr;
     SDL_Texture* checker = nullptr;  // transparency checkerboard, one texel per CHECKER cell
     bool dirty = true;
 
+    bool paintable() const { return kind == Kind::Tileset; }
+    int cols() const { return w / tile; }  // size in tiles
+    int rows() const { return h / tile; }
+    int tileCount() const { return cols() * rows(); }
+
+    // Tileset only: the pixels of tile `index`, in texture coordinates.
+    SDL_Rect tileRect(int index) const {
+        return SDL_Rect{index % cols() * tile, index / cols() * tile, tile, tile};
+    }
     bool contains(int wx, int wy) const { return wx >= x && wx < x + w && wy >= y && wy < y + h; }
 
     void set(int wx, int wy, SDL_Color c) {
-        if (!contains(wx, wy)) return;
+        if (!paintable() || !contains(wx, wy)) return;
         pixels[(wy - y) * w + (wx - x)] = c;
         dirty = true;
     }
@@ -125,6 +145,31 @@ static bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, i
     return true;
 }
 
+// Add a tilemap window using tileset `tilesetId`, which has `tileCount` tiles of `tile` px, top-left
+// at world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
+static void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy,
+                          int tilesetId, int tile, int tileCount) {
+    Tileset t;
+    t.kind = Tileset::Kind::TileMap;
+    t.id = id;
+    t.tilesetId = tilesetId;
+    t.x = wx; t.y = wy; t.tile = tile;
+    t.w = t.h = tile * TILEMAP_TILES;
+    t.dirty = false;
+    // Placeholder until tiles can be placed by hand: cell i shows tile i, the rest stay empty.
+    t.tiles.resize((size_t)t.tileCount());
+    for (int i = 0; i < (int)t.tiles.size(); ++i)
+        t.tiles[i] = i < tileCount ? i : Tileset::EMPTY_TILE;
+    sets.push_back(std::move(t));
+}
+
+// The tileset with this id, or nullptr if there is none.
+static const Tileset* findTileset(const std::vector<Tileset>& sets, int id) {
+    for (const Tileset& t : sets)
+        if (t.paintable() && t.id == id) return &t;
+    return nullptr;
+}
+
 // Screen rect covering world rect (wx, wy, ww, wh); edges rounded so adjacent rects meet exactly.
 static SDL_Rect worldRect(const Camera& cam, int wx, int wy, int ww, int wh) {
     int x0 = (int)std::lround(cam.toScreenX((float)wx));
@@ -168,7 +213,9 @@ static Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, 
 
 static void drawText(SDL_Renderer* r, const char* text, int x, int y, int scale);
 
-static void drawTileset(SDL_Renderer* r, const Camera& cam, Tileset& t, int sw, int sh, bool active) {
+// Draw a window. For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).
+static void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Tileset* source,
+                        int sw, int sh, bool active) {
     TilesetLayout l = layoutOf(cam, t);
     const SDL_Rect& dst = l.body;
     SDL_Rect screen{0, 0, sw, sh};
@@ -185,28 +232,46 @@ static void drawTileset(SDL_Renderer* r, const Camera& cam, Tileset& t, int sw, 
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);  // subtle highlight along the top edge
     SDL_RenderDrawLine(r, l.frame.x, l.frame.y, l.frame.x + l.frame.w - 1, l.frame.y);
 
-    char title[32];
-    std::snprintf(title, sizeof title, "Tileset %d", t.id);
+    char title[48];
+    if (t.paintable()) std::snprintf(title, sizeof title, "Tileset %d", t.id);
+    else               std::snprintf(title, sizeof title, "TileMap %d - Tileset %d", t.id, t.tilesetId);
     SDL_Rect clip{l.title.x + 6, l.title.y, SDL_max(0, l.title.w - 12), l.title.h};
     SDL_RenderSetClipRect(r, &clip);  // long titles get cut off at small zoom
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
     drawText(r, title, l.title.x + 8, l.title.y + (TITLE_H - 7 * FONT_SCALE) / 2, FONT_SCALE);
     SDL_RenderSetClipRect(r, nullptr);
 
-    if (t.dirty) {
-        SDL_UpdateTexture(t.tex, nullptr, t.pixels.data(), t.w * (int)sizeof(SDL_Color));
-        t.dirty = false;
+    if (t.paintable()) {
+        // Checkerboard behind the pixels so transparent areas are visible. Its last row/column of
+        // cells may stick out past the canvas when the size isn't a multiple of CHECKER: clip it.
+        int cw = (t.w + CHECKER - 1) / CHECKER, ch = (t.h + CHECKER - 1) / CHECKER;
+        SDL_Rect checkerDst = worldRect(cam, t.x, t.y, cw * CHECKER, ch * CHECKER);
+        SDL_RenderSetClipRect(r, &dst);
+        SDL_RenderCopy(r, t.checker, nullptr, &checkerDst);
+        SDL_RenderSetClipRect(r, nullptr);
+
+        SDL_RenderCopy(r, t.tex, nullptr, &dst);
+    } else {
+        // TileMap: each cell shows the tile of `source` its index points at.
+        SDL_SetRenderDrawColor(r, 36, 36, 44, 255);
+        SDL_RenderFillRect(r, &dst);
+        if (source && source->tile == t.tile) {
+            // Only the cells on screen.
+            int c0 = SDL_max(0, (int)std::floor((cam.toWorldX(0) - t.x) / t.tile));
+            int r0 = SDL_max(0, (int)std::floor((cam.toWorldY(0) - t.y) / t.tile));
+            int c1 = SDL_min(t.cols() - 1, (int)std::floor((cam.toWorldX((float)sw) - t.x) / t.tile));
+            int r1 = SDL_min(t.rows() - 1, (int)std::floor((cam.toWorldY((float)sh) - t.y) / t.tile));
+            const int count = source->tileCount();
+            for (int row = r0; row <= r1; ++row)
+                for (int col = c0; col <= c1; ++col) {
+                    int index = t.tiles[(size_t)row * t.cols() + col];
+                    if (index < 0 || index >= count) continue;  // empty
+                    SDL_Rect src = source->tileRect(index);
+                    SDL_Rect cell = worldRect(cam, t.x + col * t.tile, t.y + row * t.tile, t.tile, t.tile);
+                    SDL_RenderCopy(r, source->tex, &src, &cell);
+                }
+        }
     }
-
-    // Checkerboard behind the pixels so transparent areas are visible. Its last row/column of
-    // cells may stick out past the canvas when the size isn't a multiple of CHECKER: clip it.
-    int cw = (t.w + CHECKER - 1) / CHECKER, ch = (t.h + CHECKER - 1) / CHECKER;
-    SDL_Rect checkerDst = worldRect(cam, t.x, t.y, cw * CHECKER, ch * CHECKER);
-    SDL_RenderSetClipRect(r, &dst);
-    SDL_RenderCopy(r, t.checker, nullptr, &checkerDst);
-    SDL_RenderSetClipRect(r, nullptr);
-
-    SDL_RenderCopy(r, t.tex, nullptr, &dst);
 
     // Tile boundaries inside the canvas; skipped when tiles are too small on screen to see.
     if (t.tile * cam.zoom < 4) return;
@@ -327,7 +392,7 @@ static void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush) {
 // Right-click context menu.
 struct ContextMenu {
     static constexpr int PAD = 8, ITEM_H = 7 * FONT_SCALE + 2 * PAD;
-    static constexpr const char* ITEMS[] = {"Add Tileset"};
+    static constexpr const char* ITEMS[] = {"Add Tileset", "Add TileMap"};
     static constexpr int COUNT = (int)(sizeof ITEMS / sizeof ITEMS[0]);
 
     bool open = false;
@@ -376,6 +441,39 @@ struct ContextMenu {
         SDL_RenderDrawRect(r, &box);
     }
 };
+
+// Shared look of the modal dialogs: dims the screen, then draws the box and its title bar.
+static void drawDialogFrame(SDL_Renderer* r, int sw, int sh, const SDL_Rect& box,
+                            const SDL_Rect& title, const char* caption) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 120);  // dim everything behind the dialog
+    SDL_Rect screen{0, 0, sw, sh};
+    SDL_RenderFillRect(r, &screen);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 90);
+    SDL_Rect shadow{box.x + 4, box.y + 4, box.w, box.h};
+    SDL_RenderFillRect(r, &shadow);
+    SDL_SetRenderDrawColor(r, 44, 44, 52, 255);
+    SDL_RenderFillRect(r, &box);
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
+    SDL_RenderDrawRect(r, &box);
+    SDL_SetRenderDrawColor(r, FRAME_COLOR.r, FRAME_COLOR.g, FRAME_COLOR.b, 255);
+    SDL_RenderFillRect(r, &title);
+    SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    drawText(r, caption, title.x + 8, title.y + (TITLE_H - 7 * FONT_SCALE) / 2, FONT_SCALE);
+}
+
+// Dialog button. `primary` is the blue default action; a disabled button is greyed out.
+static void drawButton(SDL_Renderer* r, const SDL_Rect& rc, const char* label,
+                       bool primary, bool enabled, bool hot) {
+    if (!enabled)     SDL_SetRenderDrawColor(r, 64, 64, 72, 255);
+    else if (primary) SDL_SetRenderDrawColor(r, hot ? 84 : 58, hot ? 130 : 96, hot ? 214 : 168, 255);
+    else              SDL_SetRenderDrawColor(r, hot ? 82 : 62, hot ? 82 : 62, hot ? 94 : 72, 255);
+    SDL_RenderFillRect(r, &rc);
+    if (enabled) SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    else         SDL_SetRenderDrawColor(r, 130, 130, 138, 255);
+    drawText(r, label, rc.x + (rc.w - textWidth(label, FONT_SCALE)) / 2,
+             rc.y + (rc.h - 7 * FONT_SCALE) / 2, FONT_SCALE);
+}
 
 // Modal "New Tileset" dialog: asks for the tile size and the tileset size in tiles.
 struct NewTilesetDialog {
@@ -505,19 +603,7 @@ struct NewTilesetDialog {
     void draw(SDL_Renderer* r, int sw, int sh) const {
         const Layout l = layout(sw, sh);
         const int textH = 7 * FONT_SCALE, charW = 6 * FONT_SCALE;
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(r, 0, 0, 0, 120);  // dim everything behind the dialog
-        SDL_Rect screen{0, 0, sw, sh};
-        SDL_RenderFillRect(r, &screen);
-        SDL_SetRenderDrawColor(r, 0, 0, 0, 90);
-        SDL_Rect shadow{l.box.x + 4, l.box.y + 4, l.box.w, l.box.h};
-        SDL_RenderFillRect(r, &shadow);
-        SDL_SetRenderDrawColor(r, 44, 44, 52, 255);
-        SDL_RenderFillRect(r, &l.box);
-        SDL_SetRenderDrawColor(r, FRAME_COLOR.r, FRAME_COLOR.g, FRAME_COLOR.b, 255);
-        SDL_RenderFillRect(r, &l.title);
-        SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-        drawText(r, "New Tileset", l.title.x + 8, l.title.y + (TITLE_H - textH) / 2, FONT_SCALE);
+        drawDialogFrame(r, sw, sh, l.box, l.title, "New Tileset");
 
         bool caretOn = (SDL_GetTicks() / 500) % 2 == 0;
         for (int i = 0; i < FIELDS; ++i) {
@@ -557,21 +643,179 @@ struct NewTilesetDialog {
         else    SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
         drawText(r, msg, l.info.x, l.info.y + (l.info.h - textH) / 2, FONT_SCALE);
 
-        const char* names[2] = {"Create", "Cancel"};
-        for (int b : {CREATE, CANCEL}) {
-            const SDL_Rect& rc = l.button[b];
-            bool hot = hover == b;
-            if (b == CREATE && !ok)  SDL_SetRenderDrawColor(r, 64, 64, 72, 255);  // disabled
-            else if (b == CREATE)    SDL_SetRenderDrawColor(r, hot ? 84 : 58, hot ? 130 : 96, hot ? 214 : 168, 255);
-            else                     SDL_SetRenderDrawColor(r, hot ? 82 : 62, hot ? 82 : 62, hot ? 94 : 72, 255);
-            SDL_RenderFillRect(r, &rc);
-            if (b == CREATE && !ok) SDL_SetRenderDrawColor(r, 130, 130, 138, 255);
-            else                    SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-            drawText(r, names[b], rc.x + (rc.w - textWidth(names[b], FONT_SCALE)) / 2,
-                     rc.y + (rc.h - textH) / 2, FONT_SCALE);
+        drawButton(r, l.button[CREATE], "Create", true, ok, hover == CREATE);
+        drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
+    }
+};
+
+// Modal "New TileMap" dialog: pick the existing tileset whose tiles the new tilemap will use.
+struct NewTileMapDialog {
+    enum class Action { None, Create, Cancel };
+    enum Button { NO_BUTTON = -1, CREATE = 0, CANCEL = 1 };
+    struct Entry { int id, tile, cols, rows; };
+    // Layout, in screen pixels.
+    static constexpr int W = 400, PAD = 16, LABEL_H = 28, ROW_H = 30, VISIBLE = 8, SCROLLBAR_W = 6;
+    static constexpr int BTN_W = 104, BTN_H = 32;
+
+    bool open = false;
+    int wx = 0, wy = 0;          // world point where the new tilemap's top-left corner goes
+    std::vector<Entry> entries;  // the tilesets, by id; taken when shown (the dialog is modal)
+    int selected = -1;           // index into entries, -1 when there are none
+    int scroll = 0;              // first visible entry
+    int lastId = 0;              // tileset picked last time: preselected on the next opening
+    int hover = NO_BUTTON;
+
+    struct Layout { SDL_Rect box, title, label, list, button[2]; };
+
+    static Layout layout(int sw, int sh) {
+        const int h = TITLE_H + PAD + LABEL_H + VISIBLE * ROW_H + PAD + BTN_H + PAD;
+        Layout l;
+        l.box   = {(sw - W) / 2, (sh - h) / 2, W, h};
+        l.title = {l.box.x, l.box.y, W, TITLE_H};
+        l.label = {l.box.x + PAD, l.box.y + TITLE_H + PAD, W - 2 * PAD, LABEL_H};
+        l.list  = {l.label.x, l.label.y + LABEL_H, W - 2 * PAD, VISIBLE * ROW_H};
+        int by = l.box.y + h - PAD - BTN_H;
+        l.button[CANCEL] = {l.box.x + W - PAD - BTN_W, by, BTN_W, BTN_H};
+        l.button[CREATE] = {l.button[CANCEL].x - 10 - BTN_W, by, BTN_W, BTN_H};
+        return l;
+    }
+
+    void show(int worldX, int worldY, const std::vector<Tileset>& sets) {
+        open = true;
+        wx = worldX; wy = worldY;
+        hover = NO_BUTTON;
+        entries.clear();
+        for (const Tileset& t : sets)
+            if (t.paintable()) entries.push_back({t.id, t.tile, t.w / t.tile, t.h / t.tile});
+        std::sort(entries.begin(), entries.end(),
+                  [](const Entry& a, const Entry& b) { return a.id < b.id; });
+        // Preselect the tileset picked last time, otherwise the newest one.
+        selected = (int)entries.size() - 1;
+        for (int i = 0; i < (int)entries.size(); ++i)
+            if (entries[i].id == lastId) selected = i;
+        scroll = 0;
+        reveal();
+    }
+
+    void close() { open = false; }
+
+    const Entry& chosen() const { return entries[selected]; }  // valid after Action::Create
+
+    void reveal() {  // scroll so the selected entry is visible
+        if (selected < 0) return;
+        if (selected < scroll) scroll = selected;
+        else if (selected >= scroll + VISIBLE) scroll = selected - VISIBLE + 1;
+    }
+
+    void select(int i) {
+        if (entries.empty()) return;
+        selected = SDL_clamp(i, 0, (int)entries.size() - 1);
+        reveal();
+    }
+
+    void scrollBy(int rows) {
+        scroll = SDL_clamp(scroll + rows, 0, SDL_max(0, (int)entries.size() - VISIBLE));
+    }
+
+    Action confirm() {
+        if (selected < 0) return Action::None;
+        lastId = entries[selected].id;
+        return Action::Create;
+    }
+
+    Action onKey(SDL_Keycode key) {
+        switch (key) {
+        case SDLK_ESCAPE:   return Action::Cancel;
+        case SDLK_RETURN: case SDLK_KP_ENTER: return confirm();
+        case SDLK_UP:       select(selected - 1); break;
+        case SDLK_DOWN:     select(selected + 1); break;
+        case SDLK_PAGEUP:   select(selected - VISIBLE); break;
+        case SDLK_PAGEDOWN: select(selected + VISIBLE); break;
+        case SDLK_HOME:     select(0); break;
+        case SDLK_END:      select((int)entries.size() - 1); break;
+        default: break;
         }
-        SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
-        SDL_RenderDrawRect(r, &l.box);
+        return Action::None;
+    }
+
+    int rowAt(int sx, int sy, int sw, int sh) const {
+        Layout l = layout(sw, sh);
+        SDL_Point p{sx, sy};
+        if (!SDL_PointInRect(&p, &l.list)) return -1;
+        int i = scroll + (sy - l.list.y) / ROW_H;
+        return i < (int)entries.size() ? i : -1;
+    }
+
+    int buttonAt(int sx, int sy, int sw, int sh) const {
+        Layout l = layout(sw, sh);
+        SDL_Point p{sx, sy};
+        for (int b : {CREATE, CANCEL})
+            if (SDL_PointInRect(&p, &l.button[b])) return b;
+        return NO_BUTTON;
+    }
+
+    // `clicks` is SDL's click count: a double-click on an entry creates the tilemap.
+    Action onClick(int sx, int sy, int sw, int sh, int clicks) {
+        int row = rowAt(sx, sy, sw, sh);
+        if (row >= 0) {
+            select(row);
+            return clicks >= 2 ? confirm() : Action::None;
+        }
+        switch (buttonAt(sx, sy, sw, sh)) {
+        case CREATE: return confirm();
+        case CANCEL: return Action::Cancel;
+        default:     return Action::None;  // clicks elsewhere are ignored: the dialog is modal
+        }
+    }
+
+    void draw(SDL_Renderer* r, int sw, int sh) const {
+        const Layout l = layout(sw, sh);
+        const int textH = 7 * FONT_SCALE;
+        drawDialogFrame(r, sw, sh, l.box, l.title, "New TileMap");
+
+        SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
+        drawText(r, "Tileset to use", l.label.x, l.label.y + (LABEL_H - 8 - textH) / 2, FONT_SCALE);
+
+        SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
+        SDL_RenderFillRect(r, &l.list);
+        const int n = (int)entries.size();
+        if (n == 0) {
+            const char* msg = "No tilesets - add one first";
+            SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
+            drawText(r, msg, l.list.x + (l.list.w - textWidth(msg, FONT_SCALE)) / 2,
+                     l.list.y + (l.list.h - textH) / 2, FONT_SCALE);
+        }
+        const bool scrollbar = n > VISIBLE;
+        const int rowW = l.list.w - (scrollbar ? SCROLLBAR_W + 2 : 0);
+        for (int i = scroll; i < SDL_min(n, scroll + VISIBLE); ++i) {
+            SDL_Rect row{l.list.x, l.list.y + (i - scroll) * ROW_H, rowW, ROW_H};
+            if (i == selected) {
+                SDL_Rect hl{row.x + 1, row.y + 1, row.w - 2, row.h - 2};
+                SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+                SDL_RenderFillRect(r, &hl);
+            }
+            const Entry& e = entries[i];
+            char name[24], info[32];
+            std::snprintf(name, sizeof name, "Tileset %d", e.id);
+            std::snprintf(info, sizeof info, "%dpx  %dx%d", e.tile, e.cols, e.rows);
+            int ty = row.y + (ROW_H - textH) / 2;
+            SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+            drawText(r, name, row.x + 8, ty, FONT_SCALE);
+            if (i == selected) SDL_SetRenderDrawColor(r, 215, 225, 245, 255);
+            else               SDL_SetRenderDrawColor(r, 150, 150, 160, 255);
+            drawText(r, info, row.x + row.w - 8 - textWidth(info, FONT_SCALE), ty, FONT_SCALE);
+        }
+        if (scrollbar) {
+            SDL_Rect thumb{l.list.x + l.list.w - SCROLLBAR_W - 1, l.list.y + l.list.h * scroll / n,
+                           SCROLLBAR_W, SDL_max(8, l.list.h * VISIBLE / n)};
+            SDL_SetRenderDrawColor(r, 110, 110, 122, 255);
+            SDL_RenderFillRect(r, &thumb);
+        }
+        SDL_SetRenderDrawColor(r, 90, 90, 100, 255);
+        SDL_RenderDrawRect(r, &l.list);
+
+        drawButton(r, l.button[CREATE], "Create", true, selected >= 0, hover == CREATE);
+        drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
     }
 };
 
@@ -604,10 +848,12 @@ int main(int, char**) {
     Camera cam;
     cam.reset(w, h);
 
-    std::vector<Tileset> tilesets;  // drawn back to front: the last one is on top
+    std::vector<Tileset> tilesets;  // tilesets and tilemaps, back to front: the last is on top
     int nextTilesetId = 1;
+    int nextTileMapId = 1;
     ContextMenu menu;
     NewTilesetDialog dialog;
+    NewTileMapDialog mapDialog;
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
 
@@ -668,6 +914,33 @@ int main(int, char**) {
                 if (consumed) continue;
             }
 
+            if (mapDialog.open) {  // modal too, same rules as above
+                using Action = NewTileMapDialog::Action;
+                Action act = Action::None;
+                bool consumed = true;
+                switch (e.type) {
+                case SDL_KEYDOWN:     act = mapDialog.onKey(e.key.keysym.sym); break;
+                case SDL_MOUSEMOTION: mapDialog.hover = mapDialog.buttonAt(e.motion.x, e.motion.y, w, h); break;
+                case SDL_MOUSEWHEEL:
+                    mapDialog.scrollBy(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? e.wheel.y : -e.wheel.y);
+                    break;
+                case SDL_MOUSEBUTTONDOWN:
+                    if (e.button.button == SDL_BUTTON_LEFT)
+                        act = mapDialog.onClick(e.button.x, e.button.y, w, h, e.button.clicks);
+                    break;
+                default: consumed = false; break;
+                }
+                if (act == Action::Create) {
+                    const NewTileMapDialog::Entry& ts = mapDialog.chosen();
+                    createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy,
+                                  ts.id, ts.tile, ts.cols * ts.rows);
+                    mapDialog.close();
+                } else if (act == Action::Cancel) {
+                    mapDialog.close();
+                }
+                if (consumed) continue;
+            }
+
             switch (e.type) {
             case SDL_QUIT:
                 running = false;
@@ -690,14 +963,14 @@ int main(int, char**) {
                 if (menu.open) {
                     // Any click while the menu is open is consumed: run the item or dismiss.
                     if (e.button.button == SDL_BUTTON_LEFT) {
+                        // New windows get their corner snapped to the grid under the click.
                         int item = menu.itemAt(mx, my);
-                        if (item == 0) {
-                            // Snap the new tileset's corner to the grid under the click, then
-                            // ask for its size; the dialog creates it.
-                            int gx = (int)(std::floor(menu.wx / GRID_STEP) * GRID_STEP);
-                            int gy = (int)(std::floor(menu.wy / GRID_STEP) * GRID_STEP);
-                            dialog.show(gx, gy);
-                        }
+                        int gx = (int)(std::floor(menu.wx / GRID_STEP) * GRID_STEP);
+                        int gy = (int)(std::floor(menu.wy / GRID_STEP) * GRID_STEP);
+                        if (item == 0)
+                            dialog.show(gx, gy);  // asks for the size; the dialog creates it
+                        else if (item == 1)
+                            mapDialog.show(gx, gy, tilesets);  // asks for the tileset to use
                         menu.open = false;
                         break;
                     }
@@ -721,7 +994,7 @@ int main(int, char**) {
                     if (hit.part == Part::Title) {
                         dragTarget = top;
                         anchorDrag(mx, my);
-                    } else if (hit.part == Part::Body) {
+                    } else if (hit.part == Part::Body && tilesets[top].paintable()) {
                         int px, py;
                         worldPixel(mx, my, px, py);
                         paintTarget = top;
@@ -827,7 +1100,8 @@ int main(int, char**) {
 
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
-        float pan = dialog.open ? 0 : KEY_PAN_SPEED * dt / cam.zoom;  // Up/Down belong to the dialog
+        const bool modal = dialog.open || mapDialog.open;
+        float pan = modal ? 0 : KEY_PAN_SPEED * dt / cam.zoom;  // Up/Down belong to the dialog
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
         if (keys[SDL_SCANCODE_RIGHT]) cam.x += pan;
         if (keys[SDL_SCANCODE_UP])    cam.y -= pan;
@@ -837,10 +1111,10 @@ int main(int, char**) {
         int mx, my, hoverPx, hoverPy;
         SDL_GetMouseState(&mx, &my);
         worldPixel(mx, my, hoverPx, hoverPy);
-        bool idle = !menu.open && !dialog.open && !panButton && !spaceHeld &&
+        bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && paintTarget < 0;
         Hit hover = idle ? hitTest(tilesets, cam, mx, my) : Hit{};
-        bool overTileset = (idle && hover.part == Part::Body) ||
+        bool overTileset = (idle && hover.part == Part::Body && tilesets[hover.index].paintable()) ||
                            (paintTarget >= 0 && tilesets[paintTarget].contains(hoverPx, hoverPy));
         SDL_Cursor* want = (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : hover.part == Part::Title ? grabCursor
@@ -853,8 +1127,17 @@ int main(int, char**) {
         SDL_SetRenderDrawColor(renderer, 30, 30, 36, 255);
         SDL_RenderClear(renderer);
         drawGrid(renderer, cam, w, h);
-        for (int i = 0; i < (int)tilesets.size(); ++i)
-            drawTileset(renderer, cam, tilesets[i], w, h, i == activeFrame);
+        // Upload painted pixels first: tilemaps draw from these textures, maybe before the tileset.
+        for (Tileset& t : tilesets)
+            if (t.paintable() && t.dirty) {
+                SDL_UpdateTexture(t.tex, nullptr, t.pixels.data(), t.w * (int)sizeof(SDL_Color));
+                t.dirty = false;
+            }
+        for (int i = 0; i < (int)tilesets.size(); ++i) {
+            const Tileset& t = tilesets[i];
+            const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
+            drawTileset(renderer, cam, t, source, w, h, i == activeFrame);
+        }
 
         if (overTileset) {  // outline the pixel the brush would paint
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
@@ -867,6 +1150,7 @@ int main(int, char**) {
         drawHud(renderer, cam.zoom, brushColor);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);
+        if (mapDialog.open) mapDialog.draw(renderer, w, h);
         SDL_RenderPresent(renderer);
     }
 
