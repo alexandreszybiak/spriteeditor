@@ -15,6 +15,20 @@ int Tileset::tileIndexAt(int wx, int wy) const {
     return row * cols() + col;
 }
 
+bool Tileset::opaqueAt(int wx, int wy, const Tileset* source) const {
+    if (!contains(wx, wy)) return false;
+    if (paintable()) return pixels[(size_t)(wy - y) * w + (wx - x)].a > 0;
+    // TileMap: the pixel of the tile its cell shows (tiles are drawn only when the sizes match).
+    if (!source || source->tile != tile) return false;
+    int col, row;
+    cellAt(wx, wy, col, row);
+    int index = tiles[(size_t)row * cols() + col];
+    if (index < 0 || index >= source->tileCount()) return false;
+    SDL_Rect src = source->tileRect(index);
+    int sx = src.x + (wx - x) - col * tile, sy = src.y + (wy - y) - row * tile;
+    return source->pixels[(size_t)sy * source->w + sx].a > 0;
+}
+
 void Tileset::set(int wx, int wy, SDL_Color c) {
     if (!paintable() || !contains(wx, wy)) return;
     pixels[(wy - y) * w + (wx - x)] = c;
@@ -69,4 +83,19 @@ const Tileset* findTileset(const std::vector<Tileset>& sets, int id) {
     for (const Tileset& t : sets)
         if (t.paintable() && t.id == id) return &t;
     return nullptr;
+}
+
+int findWindow(const std::vector<Tileset>& sets, WindowRef ref) {
+    for (int i = 0; i < (int)sets.size(); ++i)
+        if (sets[i].kind == ref.kind && sets[i].id == ref.id) return i;
+    return -1;
+}
+
+int pickWindow(const std::vector<Tileset>& sets, int wx, int wy) {
+    for (int i = (int)sets.size() - 1; i >= 0; --i) {
+        const Tileset& t = sets[i];
+        const Tileset* source = t.paintable() ? nullptr : findTileset(sets, t.tilesetId);
+        if (t.opaqueAt(wx, wy, source)) return i;
+    }
+    return -1;
 }

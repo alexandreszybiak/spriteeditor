@@ -37,6 +37,10 @@ struct Tileset {
     // Index of the tile under world pixel (wx, wy), counted row by row; -1 outside the window.
     int tileIndexAt(int wx, int wy) const;
 
+    // Whether world pixel (wx, wy) shows a non-transparent pixel of this window's content.
+    // For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).
+    bool opaqueAt(int wx, int wy, const Tileset* source) const;
+
     void set(int wx, int wy, SDL_Color c);
 
     // TileMap only: make cell (col, row) show tile `index`.
@@ -75,3 +79,17 @@ void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tiles
 
 // The tileset with this id, or nullptr if there is none.
 const Tileset* findTileset(const std::vector<Tileset>& sets, int id);
+
+// A stable reference to a window (indices change when windows are reordered, ids do not).
+struct WindowRef {
+    Tileset::Kind kind = Tileset::Kind::Tileset;
+    int id = 0;  // 0: none (ids start at 1)
+    explicit operator bool() const { return id != 0; }
+};
+
+// Index of the window `ref` names, or -1 if there is none.
+int findWindow(const std::vector<Tileset>& sets, WindowRef ref);
+
+// Index of the topmost window with a non-transparent content pixel at world pixel (wx, wy),
+// or -1. Transparent pixels and empty cells let the windows underneath be picked.
+int pickWindow(const std::vector<Tileset>& sets, int wx, int wy);

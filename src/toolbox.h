@@ -4,19 +4,23 @@
 
 struct Tileset;
 
-// Brush and Eraser paint pixels in a Tileset. TileEdit picks a tile in a Tileset, then paints
-// cells of a TileMap that uses that Tileset with it.
-enum class Tool { Brush, Eraser, TileEdit };
+// Select makes the Tileset or TileMap under the mouse the current selection; clicks pass through
+// transparent pixels to the windows underneath. Brush and Eraser paint pixels in a Tileset.
+// TileEdit picks a tile in a Tileset, then paints cells of a TileMap that uses that Tileset with it.
+enum class Tool { Select, Brush, Eraser, TileEdit };
 
 // Thin vertical toolbox along the left edge of the screen, one button per tool.
 struct Toolbox {
     static constexpr int W = 44, BTN = 36, GAP = 4;  // screen pixels
     static constexpr int ICON = 12, ICON_SCALE = 2;  // icons are ICON x ICON, each px drawn 2x2
-    static constexpr Tool TOOLS[] = {Tool::Brush, Tool::Eraser, Tool::TileEdit};
+    static constexpr Tool TOOLS[] = {Tool::Select, Tool::Brush, Tool::Eraser, Tool::TileEdit};
     static constexpr int COUNT = (int)(sizeof TOOLS / sizeof TOOLS[0]);
-    // Icon bitmaps. '#': outline, 'h': handle, 'c': current brush color, 'w': eraser body,
-    // 'p': eraser tip, 't': picked tile, 'g': other tiles, '.': empty.
+    // Icon bitmaps. '#': outline, 's': arrow fill, 'h': handle, 'c': current brush color,
+    // 'w': eraser body, 'p': eraser tip, 't': picked tile, 'g': other tiles, '.': empty.
     static constexpr const char* ICONS[COUNT][ICON] = {
+        {"#...........", "##..........", "#s#.........", "#ss#........",
+         "#sss#.......", "#ssss#......", "#sssss#.....", "#ssssss#....",
+         "#ss#####....", "#s#.#ss#....", "##...#ss#...", "......##...."},
         {"..........hh", ".........hhh", "........hhh.", ".......hhh..",
          "......hhh...", ".....###....", "....###.....", "...ccc......",
          "..cccc......", ".cccc.......", ".ccc........", "cc.........."},

@@ -52,6 +52,7 @@ void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSw
                 SDL_Color c;
                 switch (ICONS[i][y][x]) {
                 case '#': c = {235, 235, 240, 255}; break;
+                case 's': c = { 60,  60,  72, 255}; break;
                 case 'h': c = {176, 124,  76, 255}; break;
                 case 'c': c = {brush.r, brush.g, brush.b, 255}; break;
                 case 'w': c = {120, 140, 200, 255}; break;

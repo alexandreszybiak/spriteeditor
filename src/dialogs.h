@@ -22,7 +22,7 @@ struct NewTilesetDialog {
 
     bool open = false;
     int wx = 0, wy = 0;  // world point where the new tileset's top-left corner goes
-    char text[FIELDS][MAX_DIGITS + 1] = {"16", "8", "8"};  // kept between openings
+    char text[FIELDS][MAX_DIGITS + 1] = {"8", "4", "8"};  // kept between openings
     int focus = 0;
     bool replace = true;  // focused text is selected: the next digit typed replaces it
     int hover = NO_BUTTON;

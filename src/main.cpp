@@ -6,7 +6,11 @@
 //            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
-//   Tools:   toolbox on the left edge; B: brush, E: eraser, T: tile edit
+//   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
+//   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
+//            on transparent pixels go through to the windows underneath, on nothing deselect
+//   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
+//            current selection highlighted; click a row to select it, mouse wheel to scroll
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside a tileset (brush paints, eraser clears to transparent)
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
@@ -23,6 +27,7 @@
 #include "config.h"
 #include "dialogs.h"
 #include "grid.h"
+#include "layers_panel.h"
 #include "menu.h"
 #include "tileset.h"
 #include "toolbox.h"
@@ -62,12 +67,14 @@ int main(int, char**) {
     int nextTilesetId = 1;
     int nextTileMapId = 1;
     ContextMenu menu;
+    LayersPanel layers;
     NewTilesetDialog dialog;
     NewTileMapDialog mapDialog;
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
+    WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
     int pickTileset = 0;   // TileEdit: id of the tileset the picked tile is from, 0 if none picked
     int pickTile = -1;     // and the tile's index in it
     // TileEdit paints only on tilemaps that use the tileset the picked tile comes from.
@@ -205,6 +212,12 @@ int main(int, char**) {
                     if (e.button.button == SDL_BUTTON_LEFT && c >= 0) brushColor = PALETTE[c];
                     break;
                 }
+                if (LayersPanel::contains(mx, w)) {  // so does the layers panel
+                    int i = layers.layerAt(mx, my, w, h, (int)tilesets.size());
+                    if (e.button.button == SDL_BUTTON_LEFT && i >= 0)
+                        selection = WindowRef{tilesets[i].kind, tilesets[i].id};
+                    break;
+                }
 
                 if (e.button.button == SDL_BUTTON_MIDDLE ||
                     (e.button.button == SDL_BUTTON_LEFT && spaceHeld)) {
@@ -214,6 +227,15 @@ int main(int, char**) {
                     rightStartX = mx; rightStartY = my;
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     Hit hit = hitTest(tilesets, cam, mx, my);
+                    if (tool == Tool::Select && hit.part != Part::Title) {
+                        // Select by content pixels, through transparent ones; leaves the window
+                        // order alone so a window underneath can be selected without raising it.
+                        int px, py;
+                        worldPixel(mx, my, px, py);
+                        int i = pickWindow(tilesets, px, py);
+                        selection = i >= 0 ? WindowRef{tilesets[i].kind, tilesets[i].id} : WindowRef{};
+                        break;
+                    }
                     if (hit.index < 0) break;
                     // Clicking anywhere on a window brings it to the front.
                     std::rotate(tilesets.begin() + hit.index, tilesets.begin() + hit.index + 1,
@@ -292,6 +314,12 @@ int main(int, char**) {
             case SDL_MOUSEWHEEL: {
                 int mx, my;
                 SDL_GetMouseState(&mx, &my);
+                if (LayersPanel::contains(mx, w) && !menu.open && !panButton &&
+                    paintTarget < 0 && dragTarget < 0) {  // scroll the list instead of zooming
+                    int dy = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                    layers.scrollBy(-dy, h, (int)tilesets.size());
+                    break;
+                }
                 float notches = e.wheel.preciseY;
                 if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) notches = -notches;
                 wheelAccum += notches;
@@ -313,6 +341,7 @@ int main(int, char**) {
                     else running = false;
                     break;
                 case SDLK_SPACE:  spaceHeld = true; break;
+                case SDLK_v:      setTool(Tool::Select); break;
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
@@ -358,15 +387,19 @@ int main(int, char**) {
         worldPixel(mx, my, hoverPx, hoverPy);
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && paintTarget < 0;
-        bool overToolbox = Toolbox::contains(mx);
-        Hit hover = idle && !overToolbox ? hitTest(tilesets, cam, mx, my) : Hit{};
+        bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w);  // side panels
+        Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         // The window whose canvas the tool would act on: the one being painted, or the one under
         // an idle mouse.
         int aimIndex = paintTarget >= 0 ? paintTarget : hover.part == Part::Body ? hover.index : -1;
-        const Tileset* aim = aimIndex >= 0 && !overToolbox &&
+        const Tileset* aim = aimIndex >= 0 && !overUI &&
                              tilesets[aimIndex].contains(hoverPx, hoverPy) ? &tilesets[aimIndex] : nullptr;
         const bool tileTool = tool == Tool::TileEdit;
-        bool overTileset = aim && aim->paintable() && !tileTool;  // brush / eraser on pixels
+        const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser;
+        bool overTileset = aim && aim->paintable() && paintTool;  // brush / eraser on pixels
+        // Select: the window a click would select (its title bar drags instead, as with any tool).
+        int selectHover = tool == Tool::Select && idle && !overUI && hover.part != Part::Title
+                        ? pickWindow(tilesets, hoverPx, hoverPy) : -1;
         bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
         bool placingTile = aim && tileTool && canPlaceOn(*aim);   // TileEdit over a matching tilemap
         bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
@@ -426,6 +459,21 @@ int main(int, char**) {
             outlineTile(*aim, col, row, TILE_PICK_COLOR, 1);
         }
 
+        // Selection outlines go over every window, so a selected window underneath stays visible.
+        auto outlineWindow = [&](int index, SDL_Color c, int thick) {
+            SDL_Rect f = layoutOf(cam, tilesets[index]).frame;
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
+            for (int k = 1; k <= thick; ++k) {
+                SDL_Rect ring{f.x - k, f.y - k, f.w + 2 * k, f.h + 2 * k};
+                SDL_RenderDrawRect(renderer, &ring);
+            }
+        };
+        int selIndex = findWindow(tilesets, selection);
+        if (selectHover >= 0 && selectHover != selIndex)
+            outlineWindow(selectHover, SDL_Color{255, 255, 255, 160}, 1);
+        if (selIndex >= 0) outlineWindow(selIndex, SELECT_COLOR, 2);
+
         if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
             SDL_Color c = tool == Tool::Eraser ? SDL_Color{255, 255, 255, 255} : brushColor;
@@ -438,6 +486,8 @@ int main(int, char**) {
         int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
         int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
+        int layerHover = !menu.open && !modal ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
+        layers.draw(renderer, w, h, tilesets, layerHover, selIndex);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);

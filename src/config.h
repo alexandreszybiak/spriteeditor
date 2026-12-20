@@ -21,6 +21,7 @@ constexpr SDL_Color FRAME_COLOR_ACTIVE = { 84, 130, 214, 255};  // hovered or be
 constexpr SDL_Color MAP_FRAME_COLOR        = { 50, 136,  72, 255};  // TileMap windows
 constexpr SDL_Color MAP_FRAME_COLOR_ACTIVE = { 72, 176, 100, 255};
 constexpr SDL_Color ERASE_COLOR        ={  0,   0,   0,   0};  // what the eraser paints
+constexpr SDL_Color SELECT_COLOR       = {255, 140, 220, 255};  // outline of the selected window
 constexpr SDL_Color TILE_PICK_COLOR    = {250, 200,  70, 255};  // outline of the picked tile
 
 constexpr SDL_Color PALETTE[8] = {
