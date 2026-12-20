@@ -37,7 +37,20 @@ struct Toolbox {
     // Index of the button under screen point (sx, sy), or -1.
     static int buttonAt(int sx, int sy);
 
-    static void draw(SDL_Renderer* r, int sh, Tool current, int hover, SDL_Color brush);
+    // Brush color palette below the tool buttons: 2 columns x 4 rows of PALETTE swatches.
+    static constexpr int SWATCH = 16, SWATCH_GAP = 4;  // 2 * SWATCH + SWATCH_GAP == BTN
+    static SDL_Rect swatch(int i) {
+        int top = GAP + COUNT * (BTN + GAP) + 2 * GAP;  // a little extra space after the tools
+        return SDL_Rect{(W - BTN) / 2 + (i % 2) * (SWATCH + SWATCH_GAP),
+                        top + (i / 2) * (SWATCH + SWATCH_GAP), SWATCH, SWATCH};
+    }
+
+    // Index (into PALETTE) of the swatch under screen point (sx, sy), or -1.
+    static int swatchAt(int sx, int sy);
+
+    // `hover` is the tool button under the mouse and `hoverSwatch` the swatch, -1 if none.
+    static void draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSwatch,
+                     SDL_Color brush);
 };
 
 // Top-left HUD (right of the toolbox): zoom level and the current brush color, or with the

@@ -13,7 +13,23 @@ int Toolbox::buttonAt(int sx, int sy) {
     return -1;
 }
 
-void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, SDL_Color brush) {
+constexpr int PALETTE_SIZE = (int)(sizeof PALETTE / sizeof PALETTE[0]);
+
+int Toolbox::swatchAt(int sx, int sy) {
+    SDL_Point p{sx, sy};
+    for (int i = 0; i < PALETTE_SIZE; ++i) {
+        SDL_Rect s = swatch(i);
+        if (SDL_PointInRect(&p, &s)) return i;
+    }
+    return -1;
+}
+
+static bool sameColor(SDL_Color a, SDL_Color b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSwatch,
+                   SDL_Color brush) {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_Rect bar{0, 0, W, sh};
     SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
@@ -48,6 +64,24 @@ void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, SDL_Color b
                 SDL_Rect px{ox + x * ICON_SCALE, oy + y * ICON_SCALE, ICON_SCALE, ICON_SCALE};
                 SDL_RenderFillRect(r, &px);
             }
+    }
+
+    for (int i = 0; i < PALETTE_SIZE; ++i) {
+        SDL_Rect s = swatch(i);
+        SDL_Color c = PALETTE[i];
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, 255);
+        SDL_RenderFillRect(r, &s);
+        if (sameColor(c, brush)) {  // the current brush color: 2px white ring in the gap around it
+            SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+            SDL_Rect ring{s.x - 2, s.y - 2, s.w + 4, s.h + 4};
+            SDL_RenderDrawRect(r, &ring);
+            SDL_Rect inner{s.x - 1, s.y - 1, s.w + 2, s.h + 2};
+            SDL_RenderDrawRect(r, &inner);
+        } else {
+            // A thin edge so dark colors stay visible on the bar; brighter when hovered.
+            SDL_SetRenderDrawColor(r, 255, 255, 255, i == hoverSwatch ? 160 : 50);
+            SDL_RenderDrawRect(r, &s);
+        }
     }
 }
 

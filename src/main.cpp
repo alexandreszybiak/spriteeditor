@@ -7,8 +7,8 @@
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
 //   Tools:   toolbox on the left edge; B: brush, E: eraser, T: tile edit
+//   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside a tileset (brush paints, eraser clears to transparent)
-//            1-8: pick brush color
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it
 //   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
@@ -200,7 +200,9 @@ int main(int, char**) {
 
                 if (Toolbox::contains(mx)) {  // the toolbox takes every click over it
                     int b = Toolbox::buttonAt(mx, my);
+                    int c = Toolbox::swatchAt(mx, my);
                     if (e.button.button == SDL_BUTTON_LEFT && b >= 0) setTool(Toolbox::TOOLS[b]);
+                    if (e.button.button == SDL_BUTTON_LEFT && c >= 0) brushColor = PALETTE[c];
                     break;
                 }
 
@@ -433,8 +435,9 @@ int main(int, char**) {
             else               SDL_RenderFillRect(renderer, &px);
         }
 
-        int toolHover = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
-        Toolbox::draw(renderer, h, tool, toolHover, brushColor);
+        int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
+        int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
+        Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);
