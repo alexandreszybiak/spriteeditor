@@ -19,6 +19,8 @@ constexpr int   FRAME_BORDER   = 4;      // left, right and bottom edges
 constexpr int   TITLE_H        = 24;     // top bar: drag it to move the tileset
 constexpr SDL_Color FRAME_COLOR        = { 58,  96, 168, 255};
 constexpr SDL_Color FRAME_COLOR_ACTIVE = { 84, 130, 214, 255};  // hovered or being dragged
+constexpr SDL_Color MAP_FRAME_COLOR        = { 50, 136,  72, 255};  // TileMap windows
+constexpr SDL_Color MAP_FRAME_COLOR_ACTIVE = { 72, 176, 100, 255};
 constexpr SDL_Color ERASE_COLOR        ={  0,   0,   0,   0};  // what the eraser paints
 constexpr SDL_Color TILE_PICK_COLOR    = {250, 200,  70, 255};  // outline of the picked tile
 

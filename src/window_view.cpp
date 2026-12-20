@@ -45,7 +45,8 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
     SDL_SetRenderDrawColor(r, 0, 0, 0, 80);
     SDL_Rect shadow{l.frame.x + 4, l.frame.y + 4, l.frame.w, l.frame.h};
     SDL_RenderFillRect(r, &shadow);
-    SDL_Color fc = active ? FRAME_COLOR_ACTIVE : FRAME_COLOR;
+    SDL_Color fc = t.paintable() ? (active ? FRAME_COLOR_ACTIVE : FRAME_COLOR)
+                                 : (active ? MAP_FRAME_COLOR_ACTIVE : MAP_FRAME_COLOR);
     SDL_SetRenderDrawColor(r, fc.r, fc.g, fc.b, 255);
     SDL_RenderFillRect(r, &l.frame);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);  // subtle highlight along the top edge
