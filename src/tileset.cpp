@@ -44,23 +44,10 @@ bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, 
     t.x = wx; t.y = wy; t.tile = tile; t.w = tile * cols; t.h = tile * rows;
     t.pixels.assign((size_t)t.w * t.h, SDL_Color{0, 0, 0, 0});
     t.tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, t.w, t.h);
-
-    // The checkerboard is a tiny texture stretched over the canvas (nearest-neighbour scaling),
-    // so a big tileset costs one copy per frame instead of thousands of rects.
-    int cw = (t.w + CHECKER - 1) / CHECKER, ch = (t.h + CHECKER - 1) / CHECKER;
-    t.checker = t.tex ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, cw, ch)
-                      : nullptr;
-    if (!t.tex || !t.checker) {
+    if (!t.tex) {
         std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
-        SDL_DestroyTexture(t.tex);
         return false;
     }
-    std::vector<SDL_Color> cells((size_t)cw * ch);
-    for (int cy = 0; cy < ch; ++cy)
-        for (int cx = 0; cx < cw; ++cx)
-            cells[(size_t)cy * cw + cx] = (cx + cy) % 2 ? SDL_Color{58, 58, 66, 255}
-                                                        : SDL_Color{70, 70, 78, 255};
-    SDL_UpdateTexture(t.checker, nullptr, cells.data(), cw * (int)sizeof(SDL_Color));
     SDL_SetTextureBlendMode(t.tex, SDL_BLENDMODE_BLEND);
     sets.push_back(std::move(t));
     return true;

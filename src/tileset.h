@@ -19,7 +19,6 @@ struct Tileset {
     static constexpr int EMPTY_TILE = -1;
     std::vector<SDL_Color> pixels;  // RGBA bytes in memory order, matches SDL_PIXELFORMAT_RGBA32
     SDL_Texture* tex = nullptr;
-    SDL_Texture* checker = nullptr;  // transparency checkerboard, one texel per CHECKER cell
     bool dirty = true;
 
     bool paintable() const { return kind == Kind::Tileset; }

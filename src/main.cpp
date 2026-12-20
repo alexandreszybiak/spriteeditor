@@ -445,10 +445,7 @@ int main(int, char**) {
         SDL_RenderPresent(renderer);
     }
 
-    for (Tileset& t : tilesets) {
-        SDL_DestroyTexture(t.tex);
-        SDL_DestroyTexture(t.checker);
-    }
+    for (Tileset& t : tilesets) SDL_DestroyTexture(t.tex);
     SDL_FreeCursor(noCursor);
     SDL_FreeCursor(grabCursor);
     SDL_FreeCursor(brushCursor);

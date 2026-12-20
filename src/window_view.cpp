@@ -40,15 +40,27 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
     SDL_Rect screen{0, 0, sw, sh};
     if (!SDL_HasIntersection(&l.frame, &screen)) return;
 
-    // Window frame: drop shadow, colored border with a thick title bar, title text.
+    // Window frame: drop shadow, colored border with a thick title bar, title text. The body is
+    // left unfilled so the background shows through it: the shadow only runs along the outside
+    // right and bottom edges, and the border is drawn as strips around the body.
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 80);
-    SDL_Rect shadow{l.frame.x + 4, l.frame.y + 4, l.frame.w, l.frame.h};
-    SDL_RenderFillRect(r, &shadow);
+    const int so = 4;  // shadow offset
+    SDL_Rect shadows[2] = {
+        {l.frame.x + l.frame.w, l.frame.y + so, so, l.frame.h},       // right
+        {l.frame.x + so, l.frame.y + l.frame.h, l.frame.w - so, so},  // bottom
+    };
+    SDL_RenderFillRects(r, shadows, 2);
     SDL_Color fc = t.paintable() ? (active ? FRAME_COLOR_ACTIVE : FRAME_COLOR)
                                  : (active ? MAP_FRAME_COLOR_ACTIVE : MAP_FRAME_COLOR);
     SDL_SetRenderDrawColor(r, fc.r, fc.g, fc.b, 255);
-    SDL_RenderFillRect(r, &l.frame);
+    SDL_Rect border[4] = {
+        l.title,                                                     // top (title bar)
+        {l.frame.x, dst.y, FRAME_BORDER, dst.h},                     // left
+        {dst.x + dst.w, dst.y, FRAME_BORDER, dst.h},                 // right
+        {l.frame.x, dst.y + dst.h, l.frame.w, FRAME_BORDER},         // bottom
+    };
+    SDL_RenderFillRects(r, border, 4);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);  // subtle highlight along the top edge
     SDL_RenderDrawLine(r, l.frame.x, l.frame.y, l.frame.x + l.frame.w - 1, l.frame.y);
 
@@ -62,19 +74,9 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
     SDL_RenderSetClipRect(r, nullptr);
 
     if (t.paintable()) {
-        // Checkerboard behind the pixels so transparent areas are visible. Its last row/column of
-        // cells may stick out past the canvas when the size isn't a multiple of CHECKER: clip it.
-        int cw = (t.w + CHECKER - 1) / CHECKER, ch = (t.h + CHECKER - 1) / CHECKER;
-        SDL_Rect checkerDst = worldRect(cam, t.x, t.y, cw * CHECKER, ch * CHECKER);
-        SDL_RenderSetClipRect(r, &dst);
-        SDL_RenderCopy(r, t.checker, nullptr, &checkerDst);
-        SDL_RenderSetClipRect(r, nullptr);
-
         SDL_RenderCopy(r, t.tex, nullptr, &dst);
     } else {
         // TileMap: each cell shows the tile of `source` its index points at.
-        SDL_SetRenderDrawColor(r, 36, 36, 44, 255);
-        SDL_RenderFillRect(r, &dst);
         if (source && source->tile == t.tile) {
             // Only the cells on screen.
             int c0 = SDL_max(0, (int)std::floor((cam.toWorldX(0) - t.x) / t.tile));
