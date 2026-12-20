@@ -1,0 +1,332 @@
+#include "dialogs.h"
+#include "text.h"
+#include "tileset.h"
+#include <algorithm>
+#include <cstdio>
+
+// Shared look of the modal dialogs: dims the screen, then draws the box and its title bar.
+static void drawDialogFrame(SDL_Renderer* r, int sw, int sh, const SDL_Rect& box,
+                            const SDL_Rect& title, const char* caption) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 120);  // dim everything behind the dialog
+    SDL_Rect screen{0, 0, sw, sh};
+    SDL_RenderFillRect(r, &screen);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 90);
+    SDL_Rect shadow{box.x + 4, box.y + 4, box.w, box.h};
+    SDL_RenderFillRect(r, &shadow);
+    SDL_SetRenderDrawColor(r, 44, 44, 52, 255);
+    SDL_RenderFillRect(r, &box);
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
+    SDL_RenderDrawRect(r, &box);
+    SDL_SetRenderDrawColor(r, FRAME_COLOR.r, FRAME_COLOR.g, FRAME_COLOR.b, 255);
+    SDL_RenderFillRect(r, &title);
+    SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    drawText(r, caption, title.x + 8, title.y + (TITLE_H - 7 * FONT_SCALE) / 2, FONT_SCALE);
+}
+
+// Dialog button. `primary` is the blue default action; a disabled button is greyed out.
+static void drawButton(SDL_Renderer* r, const SDL_Rect& rc, const char* label,
+                       bool primary, bool enabled, bool hot) {
+    if (!enabled)     SDL_SetRenderDrawColor(r, 64, 64, 72, 255);
+    else if (primary) SDL_SetRenderDrawColor(r, hot ? 84 : 58, hot ? 130 : 96, hot ? 214 : 168, 255);
+    else              SDL_SetRenderDrawColor(r, hot ? 82 : 62, hot ? 82 : 62, hot ? 94 : 72, 255);
+    SDL_RenderFillRect(r, &rc);
+    if (enabled) SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    else         SDL_SetRenderDrawColor(r, 130, 130, 138, 255);
+    drawText(r, label, rc.x + (rc.w - textWidth(label, FONT_SCALE)) / 2,
+             rc.y + (rc.h - 7 * FONT_SCALE) / 2, FONT_SCALE);
+}
+
+// ---- NewTilesetDialog ----
+
+NewTilesetDialog::Layout NewTilesetDialog::layout(int sw, int sh) {
+    const int h = TITLE_H + PAD + FIELDS * ROW + INFO_H + PAD + BTN_H + PAD;
+    Layout l;
+    l.box   = {(sw - W) / 2, (sh - h) / 2, W, h};
+    l.title = {l.box.x, l.box.y, W, TITLE_H};
+    int y = l.box.y + TITLE_H + PAD;
+    for (int i = 0; i < FIELDS; ++i)
+        l.field[i] = {l.box.x + PAD + LABEL_W, y + i * ROW, FIELD_W, FIELD_H};
+    l.info = {l.box.x + PAD, y + FIELDS * ROW, W - 2 * PAD, INFO_H};
+    int by = l.box.y + h - PAD - BTN_H;
+    l.button[CANCEL] = {l.box.x + W - PAD - BTN_W, by, BTN_W, BTN_H};
+    l.button[CREATE] = {l.button[CANCEL].x - 10 - BTN_W, by, BTN_W, BTN_H};
+    return l;
+}
+
+void NewTilesetDialog::show(int worldX, int worldY) {
+    open = true;
+    wx = worldX; wy = worldY;
+    focus = 0; replace = true; hover = NO_BUTTON;
+    SDL_StartTextInput();  // typed characters arrive as SDL_TEXTINPUT, whatever the layout
+}
+
+void NewTilesetDialog::close() {
+    open = false;
+    SDL_StopTextInput();
+}
+
+bool NewTilesetDialog::check(char* msg, size_t n) const {
+    for (int i = 0; i < FIELDS; ++i)
+        if (value(i) < 1 || value(i) > MAX_VAL[i]) {
+            std::snprintf(msg, n, "%s must be 1-%d", LABELS[i], MAX_VAL[i]);
+            return false;
+        }
+    int pw = value(0) * value(1), ph = value(0) * value(2);
+    if (pw > MAX_TILESET_PX || ph > MAX_TILESET_PX) {
+        std::snprintf(msg, n, "%d x %d px - max %d", pw, ph, MAX_TILESET_PX);
+        return false;
+    }
+    std::snprintf(msg, n, "Result %d x %d px", pw, ph);
+    return true;
+}
+
+void NewTilesetDialog::onText(const char* s) {
+    for (; *s; ++s) {
+        if (*s < '0' || *s > '9') continue;
+        if (replace) { text[focus][0] = '\0'; replace = false; }
+        size_t len = SDL_strlen(text[focus]);
+        if (len < MAX_DIGITS) { text[focus][len] = *s; text[focus][len + 1] = '\0'; }
+    }
+}
+
+NewTilesetDialog::Action NewTilesetDialog::onKey(SDL_Keycode key, Uint16 mod) {
+    switch (key) {
+    case SDLK_ESCAPE: return Action::Cancel;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return valid() ? Action::Create : Action::None;
+    case SDLK_TAB:    focusField(focus + ((mod & KMOD_SHIFT) ? -1 : 1)); break;
+    case SDLK_BACKSPACE: {
+        size_t len = SDL_strlen(text[focus]);
+        if (replace) text[focus][0] = '\0';
+        else if (len > 0) text[focus][len - 1] = '\0';
+        replace = false;
+        break;
+    }
+    case SDLK_UP: case SDLK_DOWN: {
+        int v = SDL_clamp(value(focus) + (key == SDLK_UP ? 1 : -1), 1, MAX_VAL[focus]);
+        std::snprintf(text[focus], sizeof text[focus], "%d", v);
+        replace = true;
+        break;
+    }
+    default: break;
+    }
+    return Action::None;
+}
+
+int NewTilesetDialog::buttonAt(int sx, int sy, int sw, int sh) const {
+    Layout l = layout(sw, sh);
+    SDL_Point p{sx, sy};
+    for (int b : {CREATE, CANCEL})
+        if (SDL_PointInRect(&p, &l.button[b])) return b;
+    return NO_BUTTON;
+}
+
+NewTilesetDialog::Action NewTilesetDialog::onClick(int sx, int sy, int sw, int sh) {
+    Layout l = layout(sw, sh);
+    SDL_Point p{sx, sy};
+    for (int i = 0; i < FIELDS; ++i) {
+        // The label and unit next to a field are clickable too.
+        SDL_Rect row{l.box.x, l.field[i].y, l.box.w, l.field[i].h};
+        if (SDL_PointInRect(&p, &row)) { focusField(i); return Action::None; }
+    }
+    switch (buttonAt(sx, sy, sw, sh)) {
+    case CREATE: return valid() ? Action::Create : Action::None;
+    case CANCEL: return Action::Cancel;
+    default:     return Action::None;  // clicks elsewhere are ignored: the dialog is modal
+    }
+}
+
+void NewTilesetDialog::draw(SDL_Renderer* r, int sw, int sh) const {
+    const Layout l = layout(sw, sh);
+    const int textH = 7 * FONT_SCALE, charW = 6 * FONT_SCALE;
+    drawDialogFrame(r, sw, sh, l.box, l.title, "New Tileset");
+
+    bool caretOn = (SDL_GetTicks() / 500) % 2 == 0;
+    for (int i = 0; i < FIELDS; ++i) {
+        const SDL_Rect& f = l.field[i];
+        int ty = f.y + (f.h - textH) / 2;
+        SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
+        drawText(r, LABELS[i], l.box.x + PAD, ty, FONT_SCALE);
+        drawText(r, UNITS[i], f.x + f.w + 10, ty, FONT_SCALE);
+
+        SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
+        SDL_RenderFillRect(r, &f);
+        bool focused = i == focus;
+        int len = (int)SDL_strlen(text[i]);
+        if (focused && replace && len > 0) {  // selection highlight
+            SDL_Rect sel{f.x + 6, ty - 3, len * charW + 2, textH + 6};
+            SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+            SDL_RenderFillRect(r, &sel);
+        }
+        SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+        drawText(r, text[i], f.x + 8, ty, FONT_SCALE);
+        if (focused && !replace && caretOn) {
+            SDL_Rect caret{f.x + 8 + len * charW, ty - 2, 2, textH + 4};
+            SDL_RenderFillRect(r, &caret);
+        }
+        SDL_Color b = focused ? FRAME_COLOR_ACTIVE : SDL_Color{90, 90, 100, 255};
+        SDL_SetRenderDrawColor(r, b.r, b.g, b.b, 255);
+        SDL_RenderDrawRect(r, &f);
+        if (focused) {  // 2px border on the focused field
+            SDL_Rect inner{f.x + 1, f.y + 1, f.w - 2, f.h - 2};
+            SDL_RenderDrawRect(r, &inner);
+        }
+    }
+
+    char msg[64];
+    bool ok = check(msg, sizeof msg);
+    if (ok) SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
+    else    SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
+    drawText(r, msg, l.info.x, l.info.y + (l.info.h - textH) / 2, FONT_SCALE);
+
+    drawButton(r, l.button[CREATE], "Create", true, ok, hover == CREATE);
+    drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
+}
+
+// ---- NewTileMapDialog ----
+
+NewTileMapDialog::Layout NewTileMapDialog::layout(int sw, int sh) {
+    const int h = TITLE_H + PAD + LABEL_H + VISIBLE * ROW_H + PAD + BTN_H + PAD;
+    Layout l;
+    l.box   = {(sw - W) / 2, (sh - h) / 2, W, h};
+    l.title = {l.box.x, l.box.y, W, TITLE_H};
+    l.label = {l.box.x + PAD, l.box.y + TITLE_H + PAD, W - 2 * PAD, LABEL_H};
+    l.list  = {l.label.x, l.label.y + LABEL_H, W - 2 * PAD, VISIBLE * ROW_H};
+    int by = l.box.y + h - PAD - BTN_H;
+    l.button[CANCEL] = {l.box.x + W - PAD - BTN_W, by, BTN_W, BTN_H};
+    l.button[CREATE] = {l.button[CANCEL].x - 10 - BTN_W, by, BTN_W, BTN_H};
+    return l;
+}
+
+void NewTileMapDialog::show(int worldX, int worldY, const std::vector<Tileset>& sets) {
+    open = true;
+    wx = worldX; wy = worldY;
+    hover = NO_BUTTON;
+    entries.clear();
+    for (const Tileset& t : sets)
+        if (t.paintable()) entries.push_back({t.id, t.tile, t.w / t.tile, t.h / t.tile});
+    std::sort(entries.begin(), entries.end(),
+              [](const Entry& a, const Entry& b) { return a.id < b.id; });
+    // Preselect the tileset picked last time, otherwise the newest one.
+    selected = (int)entries.size() - 1;
+    for (int i = 0; i < (int)entries.size(); ++i)
+        if (entries[i].id == lastId) selected = i;
+    scroll = 0;
+    reveal();
+}
+
+void NewTileMapDialog::reveal() {
+    if (selected < 0) return;
+    if (selected < scroll) scroll = selected;
+    else if (selected >= scroll + VISIBLE) scroll = selected - VISIBLE + 1;
+}
+
+void NewTileMapDialog::select(int i) {
+    if (entries.empty()) return;
+    selected = SDL_clamp(i, 0, (int)entries.size() - 1);
+    reveal();
+}
+
+void NewTileMapDialog::scrollBy(int rows) {
+    scroll = SDL_clamp(scroll + rows, 0, SDL_max(0, (int)entries.size() - VISIBLE));
+}
+
+NewTileMapDialog::Action NewTileMapDialog::confirm() {
+    if (selected < 0) return Action::None;
+    lastId = entries[selected].id;
+    return Action::Create;
+}
+
+NewTileMapDialog::Action NewTileMapDialog::onKey(SDL_Keycode key) {
+    switch (key) {
+    case SDLK_ESCAPE:   return Action::Cancel;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return confirm();
+    case SDLK_UP:       select(selected - 1); break;
+    case SDLK_DOWN:     select(selected + 1); break;
+    case SDLK_PAGEUP:   select(selected - VISIBLE); break;
+    case SDLK_PAGEDOWN: select(selected + VISIBLE); break;
+    case SDLK_HOME:     select(0); break;
+    case SDLK_END:      select((int)entries.size() - 1); break;
+    default: break;
+    }
+    return Action::None;
+}
+
+int NewTileMapDialog::rowAt(int sx, int sy, int sw, int sh) const {
+    Layout l = layout(sw, sh);
+    SDL_Point p{sx, sy};
+    if (!SDL_PointInRect(&p, &l.list)) return -1;
+    int i = scroll + (sy - l.list.y) / ROW_H;
+    return i < (int)entries.size() ? i : -1;
+}
+
+int NewTileMapDialog::buttonAt(int sx, int sy, int sw, int sh) const {
+    Layout l = layout(sw, sh);
+    SDL_Point p{sx, sy};
+    for (int b : {CREATE, CANCEL})
+        if (SDL_PointInRect(&p, &l.button[b])) return b;
+    return NO_BUTTON;
+}
+
+NewTileMapDialog::Action NewTileMapDialog::onClick(int sx, int sy, int sw, int sh, int clicks) {
+    int row = rowAt(sx, sy, sw, sh);
+    if (row >= 0) {
+        select(row);
+        return clicks >= 2 ? confirm() : Action::None;
+    }
+    switch (buttonAt(sx, sy, sw, sh)) {
+    case CREATE: return confirm();
+    case CANCEL: return Action::Cancel;
+    default:     return Action::None;  // clicks elsewhere are ignored: the dialog is modal
+    }
+}
+
+void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
+    const Layout l = layout(sw, sh);
+    const int textH = 7 * FONT_SCALE;
+    drawDialogFrame(r, sw, sh, l.box, l.title, "New TileMap");
+
+    SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
+    drawText(r, "Tileset to use", l.label.x, l.label.y + (LABEL_H - 8 - textH) / 2, FONT_SCALE);
+
+    SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
+    SDL_RenderFillRect(r, &l.list);
+    const int n = (int)entries.size();
+    if (n == 0) {
+        const char* msg = "No tilesets - add one first";
+        SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
+        drawText(r, msg, l.list.x + (l.list.w - textWidth(msg, FONT_SCALE)) / 2,
+                 l.list.y + (l.list.h - textH) / 2, FONT_SCALE);
+    }
+    const bool scrollbar = n > VISIBLE;
+    const int rowW = l.list.w - (scrollbar ? SCROLLBAR_W + 2 : 0);
+    for (int i = scroll; i < SDL_min(n, scroll + VISIBLE); ++i) {
+        SDL_Rect row{l.list.x, l.list.y + (i - scroll) * ROW_H, rowW, ROW_H};
+        if (i == selected) {
+            SDL_Rect hl{row.x + 1, row.y + 1, row.w - 2, row.h - 2};
+            SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+            SDL_RenderFillRect(r, &hl);
+        }
+        const Entry& e = entries[i];
+        char name[24], info[32];
+        std::snprintf(name, sizeof name, "Tileset %d", e.id);
+        std::snprintf(info, sizeof info, "%dpx  %dx%d", e.tile, e.cols, e.rows);
+        int ty = row.y + (ROW_H - textH) / 2;
+        SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+        drawText(r, name, row.x + 8, ty, FONT_SCALE);
+        if (i == selected) SDL_SetRenderDrawColor(r, 215, 225, 245, 255);
+        else               SDL_SetRenderDrawColor(r, 150, 150, 160, 255);
+        drawText(r, info, row.x + row.w - 8 - textWidth(info, FONT_SCALE), ty, FONT_SCALE);
+    }
+    if (scrollbar) {
+        SDL_Rect thumb{l.list.x + l.list.w - SCROLLBAR_W - 1, l.list.y + l.list.h * scroll / n,
+                       SCROLLBAR_W, SDL_max(8, l.list.h * VISIBLE / n)};
+        SDL_SetRenderDrawColor(r, 110, 110, 122, 255);
+        SDL_RenderFillRect(r, &thumb);
+    }
+    SDL_SetRenderDrawColor(r, 90, 90, 100, 255);
+    SDL_RenderDrawRect(r, &l.list);
+
+    drawButton(r, l.button[CREATE], "Create", true, selected >= 0, hover == CREATE);
+    drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
+}

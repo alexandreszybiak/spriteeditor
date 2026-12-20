@@ -1,0 +1,28 @@
+// Constants shared across the editor: limits, sizes and colors.
+#pragma once
+#include <SDL.h>
+
+constexpr int   MIN_ZOOM       = 1;
+constexpr int   MAX_ZOOM       = 8;
+constexpr float GRID_STEP      = 16.0f;  // minor grid spacing in world units (fixed at every zoom)
+constexpr int   MAJOR_EVERY    = 8;      // a major line every N minor lines
+constexpr float KEY_PAN_SPEED  = 800.0f; // screen px per second
+constexpr int   MAX_TILE_SIZE  = 256;    // New Tileset dialog limits
+constexpr int   MAX_TILES      = 256;    // per side
+constexpr int   MAX_TILESET_PX = 4096;   // per side, so the texture fits on any GPU
+constexpr int   TILEMAP_TILES  = 16;     // new tilemap size in tiles per side (placeholder)
+constexpr int   CHECKER        = 4;      // transparency checkerboard cell size in tileset pixels
+constexpr int   DRAG_THRESHOLD = 4;      // right-button movement (px) before a click becomes a pan
+constexpr int   FONT_SCALE     = 2;      // HUD/menu text: each font pixel is this many screen px
+// Tileset window frame, in screen pixels (stays the same size at every zoom).
+constexpr int   FRAME_BORDER   = 4;      // left, right and bottom edges
+constexpr int   TITLE_H        = 24;     // top bar: drag it to move the tileset
+constexpr SDL_Color FRAME_COLOR        = { 58,  96, 168, 255};
+constexpr SDL_Color FRAME_COLOR_ACTIVE = { 84, 130, 214, 255};  // hovered or being dragged
+constexpr SDL_Color ERASE_COLOR        ={  0,   0,   0,   0};  // what the eraser paints
+constexpr SDL_Color TILE_PICK_COLOR    = {250, 200,  70, 255};  // outline of the picked tile
+
+constexpr SDL_Color PALETTE[8] = {
+    {  0,   0,   0, 255}, {255, 255, 255, 255}, {220,  60,  60, 255}, {240, 150,  50, 255},
+    {240, 220,  70, 255}, { 80, 190,  90, 255}, { 70, 120, 220, 255}, {150,  80, 200, 255},
+};

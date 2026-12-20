@@ -1,0 +1,78 @@
+// Tileset and TileMap windows: their data, and how they are created and edited.
+#pragma once
+#include <SDL.h>
+#include <cstdlib>
+#include <vector>
+
+// A window placed in the world. (x, y) is its top-left corner in world pixels.
+// A Tileset is a pixel canvas you paint in; a TileMap is a grid of cells, each showing one tile of a Tileset.
+struct Tileset {
+    enum class Kind { Tileset, TileMap };
+    Kind kind = Kind::Tileset;
+    int id = 0;  // shown in the title bar, counted per kind
+    int tilesetId = 0;  // TileMap only: id of the Tileset it uses (ids are stable, indices are not)
+    int x = 0, y = 0, w = 0, h = 0;
+    int tile = 16;  // tile size in pixels; w and h are whole multiples of it
+    // TileMap only: one entry per cell, row by row (cols() * rows()). Each is the index of a tile
+    // in the Tileset, counted row by row from its top-left tile; EMPTY_TILE shows nothing.
+    std::vector<int> tiles;
+    static constexpr int EMPTY_TILE = -1;
+    std::vector<SDL_Color> pixels;  // RGBA bytes in memory order, matches SDL_PIXELFORMAT_RGBA32
+    SDL_Texture* tex = nullptr;
+    SDL_Texture* checker = nullptr;  // transparency checkerboard, one texel per CHECKER cell
+    bool dirty = true;
+
+    bool paintable() const { return kind == Kind::Tileset; }
+    int cols() const { return w / tile; }  // size in tiles
+    int rows() const { return h / tile; }
+    int tileCount() const { return cols() * rows(); }
+
+    // Tileset only: the pixels of tile `index`, in texture coordinates.
+    SDL_Rect tileRect(int index) const {
+        return SDL_Rect{index % cols() * tile, index / cols() * tile, tile, tile};
+    }
+    bool contains(int wx, int wy) const { return wx >= x && wx < x + w && wy >= y && wy < y + h; }
+
+    // Column and row of the tile under world pixel (wx, wy); may lie outside the window.
+    void cellAt(int wx, int wy, int& col, int& row) const;
+    // Index of the tile under world pixel (wx, wy), counted row by row; -1 outside the window.
+    int tileIndexAt(int wx, int wy) const;
+
+    void set(int wx, int wy, SDL_Color c);
+
+    // TileMap only: make cell (col, row) show tile `index`.
+    void setCell(int col, int row, int index);
+
+    // Bresenham line from (x0, y0) to (x1, y1), calling plot(x, y) on each point, so fast
+    // strokes have no gaps.
+    template <class Plot>
+    static void forLine(int x0, int y0, int x1, int y1, Plot plot) {
+        int dx = std::abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+        int dy = -std::abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+        int err = dx + dy;
+        for (;;) {
+            plot(x0, y0);
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    // Tileset: paint a line of pixels between two world pixels.
+    void line(int x0, int y0, int x1, int y1, SDL_Color c);
+
+    // TileMap: set every cell on the line between the cells under two world pixels to `index`.
+    void lineCells(int x0, int y0, int x1, int y1, int index);
+};
+
+// Add a tileset of `cols` x `rows` tiles of `tile` x `tile` pixels, top-left at world (wx, wy).
+bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, int wy,
+                   int tile, int cols, int rows);
+
+// Add an empty tilemap window using tileset `tilesetId`, whose tiles are `tile` px, top-left at
+// world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
+void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile);
+
+// The tileset with this id, or nullptr if there is none.
+const Tileset* findTileset(const std::vector<Tileset>& sets, int id);
