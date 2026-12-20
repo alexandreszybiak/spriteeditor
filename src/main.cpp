@@ -21,7 +21,8 @@
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it)
-//   Save:    Ctrl+S saves every tileset and tilemap (content, name, position, order) to
+//   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
+//            name, position, order) to
 //            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
 //   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
 #define SDL_MAIN_HANDLED
@@ -77,8 +78,15 @@ int main(int, char**) {
     int nextTilesetId = 1;
     int nextTileMapId = 1;
     const std::string saveFile = savePath();
-    if (loadProject(renderer, saveFile, tilesets, nextTilesetId, nextTileMapId))
+    SavedView savedView;
+    if (loadProject(renderer, saveFile, tilesets, savedView, nextTilesetId, nextTileMapId)) {
         std::printf("Loaded %s\n", saveFile.c_str());
+        if (savedView.zoom > 0) {  // put the saved center point at the screen center
+            cam.zoom = savedView.zoom;
+            cam.x = savedView.centerX - w / 2.0f / cam.zoom;
+            cam.y = savedView.centerY - h / 2.0f / cam.zoom;
+        }
+    }
     const char* status = nullptr;  // HUD message after a save, nullptr when none is shown
     bool statusError = false;
     Uint32 statusUntil = 0;        // SDL_GetTicks() time the message disappears
@@ -436,7 +444,8 @@ int main(int, char**) {
                 case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_s:
                     if (e.key.keysym.mod & KMOD_CTRL) {
-                        bool ok = saveProject(saveFile, tilesets);
+                        SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
+                        bool ok = saveProject(saveFile, tilesets, view);
                         flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
                     }
                     break;

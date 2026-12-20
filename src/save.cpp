@@ -1,7 +1,9 @@
 #include "save.h"
 #include "config.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -11,13 +13,15 @@
 namespace fs = std::filesystem;
 
 // File layout, all integers little-endian:
-//   "SPRS", u32 version, u32 window count, then per window, back to front:
+//   "SPRS", u32 version,
+//   version 2 and up: f32 view center x, f32 view center y (IEEE bits as u32), i32 zoom,
+//   u32 window count, then per window, back to front:
 //   u8 kind (0 Tileset, 1 TileMap), i32 id, u32 name length, name bytes (UTF-8),
 //   i32 x, y, w, h, tile, then
 //     Tileset: w * h RGBA pixels, 4 bytes each, row by row
 //     TileMap: i32 tileset id, then cols * rows i32 tile indices, row by row (-1: empty)
 static const char MAGIC[4] = {'S', 'P', 'R', 'S'};
-constexpr uint32_t VERSION = 1;
+constexpr uint32_t VERSION = 2;  // 1: no view
 constexpr uint32_t MAX_NAME = 256;  // bytes; far more than the rename field allows
 
 namespace {
@@ -32,6 +36,7 @@ struct Writer {
         bytes(b, 4);
     }
     void i32(int v) { u32((uint32_t)v); }
+    void f32(float v) { uint32_t bits; std::memcpy(&bits, &v, 4); u32(bits); }
 };
 
 struct Reader {
@@ -47,6 +52,7 @@ struct Reader {
         return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
     }
     int i32() { return (int)u32(); }
+    float f32() { uint32_t bits = u32(); float v; std::memcpy(&v, &bits, 4); return v; }
 };
 
 }  // namespace
@@ -60,7 +66,7 @@ std::string savePath() {
     return dir + "saves/project.sprs";
 }
 
-bool saveProject(const std::string& path, const std::vector<Tileset>& sets) {
+bool saveProject(const std::string& path, const std::vector<Tileset>& sets, const SavedView& view) {
     std::error_code ec;
     fs::path target = fs::u8path(path);
     fs::create_directories(target.parent_path(), ec);
@@ -80,6 +86,7 @@ bool saveProject(const std::string& path, const std::vector<Tileset>& sets) {
     }
     w.bytes(MAGIC, 4);
     w.u32(VERSION);
+    w.f32(view.centerX); w.f32(view.centerY); w.i32(view.zoom);
     w.u32((uint32_t)sets.size());
     for (const Tileset& t : sets) {
         w.u8(t.paintable() ? 0 : 1);
@@ -112,7 +119,7 @@ bool saveProject(const std::string& path, const std::vector<Tileset>& sets) {
 }
 
 bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>& sets,
-                 int& nextTilesetId, int& nextTileMapId) {
+                 SavedView& view, int& nextTilesetId, int& nextTileMapId) {
     sets.clear();
     fs::path file = fs::u8path(path);
     std::error_code ec;
@@ -132,7 +139,14 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
     char magic[4] = {};
     rd.bytes(magic, 4);
     if (!rd.ok || !std::equal(magic, magic + 4, MAGIC)) return fail("not a SpriteEditor save");
-    if (rd.u32() != VERSION) return fail("unsupported save version");
+    uint32_t version = rd.u32();
+    if (version < 1 || version > VERSION) return fail("unsupported save version");
+    SavedView v;
+    if (version >= 2) {
+        v.centerX = rd.f32(); v.centerY = rd.f32(); v.zoom = rd.i32();
+        if (!std::isfinite(v.centerX) || !std::isfinite(v.centerY)) return fail("bad view position");
+        v.zoom = SDL_clamp(v.zoom, MIN_ZOOM, MAX_ZOOM);
+    }
     uint32_t count = rd.u32();
     if (!rd.ok) return fail("file is truncated");
 
@@ -182,5 +196,6 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
     sets = std::move(loaded);
     nextTilesetId = maxTileset + 1;
     nextTileMapId = maxTileMap + 1;
+    view = v;
     return true;
 }

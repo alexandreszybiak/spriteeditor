@@ -8,13 +8,22 @@
 // The save file: saves/project.sprs in the folder the exe is in. Each save overwrites it.
 std::string savePath();
 
-// Write every window, back to front: kind, id, name, position, size, tile size, and a
-// tileset's pixels or a tilemap's tileset and cells. Written to a temporary file first, then
-// moved over `path`, so a failed save leaves the previous one intact. False (and logged) on error.
-bool saveProject(const std::string& path, const std::vector<Tileset>& sets);
+// The view: the world point at the center of the screen, and the zoom level. Saved as the
+// center, not the top-left corner, so the same spot stays centered at another window size.
+struct SavedView {
+    float centerX = 0, centerY = 0;
+    int zoom = 0;  // 0: none (saves made before the view was saved)
+};
 
-// Replace `sets` with the windows saved in `path`, creating the tilesets' textures. False if
-// there is no such file (sets left empty), or if it is unreadable or invalid (logged; sets
-// left empty). `nextTilesetId` / `nextTileMapId` become one past the highest id of each kind.
+// Write the view, then every window, back to front: kind, id, name, position, size, tile size,
+// and a tileset's pixels or a tilemap's tileset and cells. Written to a temporary file first,
+// then moved over `path`, so a failed save leaves the previous one intact. False (and logged)
+// on error.
+bool saveProject(const std::string& path, const std::vector<Tileset>& sets, const SavedView& view);
+
+// Replace `sets` with the windows saved in `path`, creating the tilesets' textures, and set
+// `view` to the saved view (zoom 0 if the file has none). False if there is no such file (sets
+// left empty), or if it is unreadable or invalid (logged; sets left empty). `nextTilesetId` /
+// `nextTileMapId` become one past the highest id of each kind.
 bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>& sets,
-                 int& nextTilesetId, int& nextTileMapId);
+                 SavedView& view, int& nextTilesetId, int& nextTileMapId);
