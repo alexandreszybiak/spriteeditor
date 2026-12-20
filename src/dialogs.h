@@ -2,6 +2,7 @@
 #pragma once
 #include <SDL.h>
 #include <cstddef>
+#include <string>
 #include <vector>
 #include "config.h"
 
@@ -52,7 +53,7 @@ struct NewTilesetDialog {
 struct NewTileMapDialog {
     enum class Action { None, Create, Cancel };
     enum Button { NO_BUTTON = -1, CREATE = 0, CANCEL = 1 };
-    struct Entry { int id, tile, cols, rows; };
+    struct Entry { int id, tile, cols, rows; std::string name; };
     // Layout, in screen pixels.
     static constexpr int W = 400, PAD = 16, LABEL_H = 28, ROW_H = 30, VISIBLE = 8, SCROLLBAR_W = 6;
     static constexpr int BTN_W = 104, BTN_H = 32;

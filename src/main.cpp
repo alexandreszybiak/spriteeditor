@@ -10,7 +10,9 @@
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
 //            on transparent pixels go through to the windows underneath, on nothing deselect
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
-//            current selection highlighted; click a row to select it, mouse wheel to scroll
+//            current selection highlighted; click a row to select it, mouse wheel to scroll.
+//            F2 renames the current selection in its row (Enter / click elsewhere: save,
+//            Esc: cancel; letters, digits, space and '-')
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
@@ -210,6 +212,29 @@ int main(int, char**) {
                 if (consumed) continue;
             }
 
+            if (layers.renaming) {
+                // Renaming a layer takes the keyboard (Enter: save, Esc: cancel). A click
+                // anywhere saves, then goes on as usual. Key releases still go through below.
+                bool consumed = true;
+                switch (e.type) {
+                case SDL_TEXTINPUT: layers.onText(e.text.text); break;
+                case SDL_KEYDOWN:
+                    switch (e.key.keysym.sym) {
+                    case SDLK_RETURN: case SDLK_KP_ENTER: layers.endRename(tilesets, true); break;
+                    case SDLK_ESCAPE:    layers.endRename(tilesets, false); break;
+                    case SDLK_BACKSPACE: layers.onBackspace(); break;
+                    default: break;
+                    }
+                    break;
+                case SDL_MOUSEBUTTONDOWN:
+                    layers.endRename(tilesets, true);
+                    consumed = false;
+                    break;
+                default: consumed = false; break;
+                }
+                if (consumed) continue;
+            }
+
             switch (e.type) {
             case SDL_QUIT:
                 running = false;
@@ -393,6 +418,14 @@ int main(int, char**) {
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
+                case SDLK_F2: {  // rename the current layer in the layers panel
+                    int i = findWindow(tilesets, selection);
+                    if (i >= 0) {
+                        menu.open = false;
+                        layers.beginRename(tilesets, i, h);
+                    }
+                    break;
+                }
                 case SDLK_HOME:   cam.reset(w, h); break;
                 case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                     cam.zoomAt(w / 2.0f, h / 2.0f, +1); break;
@@ -423,7 +456,8 @@ int main(int, char**) {
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
         const bool modal = dialog.open || mapDialog.open;
-        float pan = modal ? 0 : KEY_PAN_SPEED * dt / cam.zoom;  // Up/Down belong to the dialog
+        // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
+        float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
         if (keys[SDL_SCANCODE_RIGHT]) cam.x += pan;
         if (keys[SDL_SCANCODE_UP])    cam.y -= pan;

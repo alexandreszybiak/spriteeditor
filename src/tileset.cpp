@@ -69,6 +69,7 @@ bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, 
                    int tile, int cols, int rows) {
     Tileset t;
     t.id = id;
+    t.name = "Tileset " + std::to_string(id);
     t.x = wx; t.y = wy; t.tile = tile; t.w = tile * cols; t.h = tile * rows;
     t.pixels.assign((size_t)t.w * t.h, SDL_Color{0, 0, 0, 0});
     t.tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, t.w, t.h);
@@ -85,6 +86,7 @@ void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tiles
     Tileset t;
     t.kind = Tileset::Kind::TileMap;
     t.id = id;
+    t.name = "TileMap " + std::to_string(id);
     t.tilesetId = tilesetId;
     t.x = wx; t.y = wy; t.tile = tile;
     t.w = t.h = tile * TILEMAP_TILES;

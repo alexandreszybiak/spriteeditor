@@ -2,6 +2,7 @@
 #pragma once
 #include <SDL.h>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 // A window placed in the world. (x, y) is its top-left corner in world pixels.
@@ -9,7 +10,8 @@
 struct Tileset {
     enum class Kind { Tileset, TileMap };
     Kind kind = Kind::Tileset;
-    int id = 0;  // shown in the title bar, counted per kind
+    int id = 0;  // counted per kind
+    std::string name;  // shown in the title bar and the layers panel; renamed with F2
     int tilesetId = 0;  // TileMap only: id of the Tileset it uses (ids are stable, indices are not)
     int x = 0, y = 0, w = 0, h = 0;
     int tile = 16;  // tile size in pixels; w and h are whole multiples of it

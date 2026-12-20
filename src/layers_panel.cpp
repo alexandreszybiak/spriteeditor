@@ -17,6 +17,41 @@ void LayersPanel::scrollBy(int rows, int sh, int count) {
     clampScroll(sh, count);
 }
 
+void LayersPanel::beginRename(const std::vector<Tileset>& sets, int index, int sh) {
+    const Tileset& t = sets[index];
+    renaming = WindowRef{t.kind, t.id};
+    editText = t.name.substr(0, NAME_MAX);
+    int row = (int)sets.size() - 1 - index;  // rows list the windows front to back
+    if (row < scroll) scroll = row;
+    else if (row >= scroll + visibleRows(sh)) scroll = row - visibleRows(sh) + 1;
+    clampScroll(sh, (int)sets.size());
+    SDL_StartTextInput();  // typed characters arrive as SDL_TEXTINPUT, whatever the layout
+}
+
+void LayersPanel::endRename(std::vector<Tileset>& sets, bool keep) {
+    int i = findWindow(sets, renaming);
+    size_t first = editText.find_first_not_of(' '), last = editText.find_last_not_of(' ');
+    if (keep && i >= 0 && first != std::string::npos)  // trimmed; blank keeps the old name
+        sets[i].name = editText.substr(first, last - first + 1);
+    renaming = WindowRef{};
+    editText.clear();
+    SDL_StopTextInput();
+}
+
+void LayersPanel::onText(const char* s) {
+    for (; *s; ++s) {
+        char c = *s;
+        // Only what the bitmap font can draw (lowercase shows as uppercase).
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                  c == ' ' || c == '-';
+        if (ok && (int)editText.size() < NAME_MAX) editText += c;
+    }
+}
+
+void LayersPanel::onBackspace() {
+    if (!editText.empty()) editText.pop_back();
+}
+
 void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
                        int hover, int selected) {
     const int count = (int)sets.size();
@@ -65,10 +100,23 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
         SDL_SetRenderDrawColor(r, kc.r, kc.g, kc.b, 255);
         SDL_RenderFillRect(r, &chip);
 
-        char name[32];
-        std::snprintf(name, sizeof name, t.paintable() ? "Tileset %d" : "TileMap %d", t.id);
-        SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-        drawText(r, name, chip.x + CHIP + PAD, y + PAD, FONT_SCALE);
+        const int tx = chip.x + CHIP + PAD;
+        if (renaming && t.kind == renaming.kind && t.id == renaming.id) {
+            SDL_Rect field{tx - 4, y + 3, x0 + W - PAD + 4 - (tx - 4), ROW_H - 6};
+            SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
+            SDL_RenderFillRect(r, &field);
+            SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+            SDL_RenderDrawRect(r, &field);
+            drawText(r, editText.c_str(), tx, y + PAD, FONT_SCALE);
+            if (SDL_GetTicks() / 500 % 2 == 0) {  // blinking caret after the text
+                int cx = tx + (editText.empty() ? 0 : textWidth(editText.c_str(), FONT_SCALE) + 2);
+                SDL_Rect caret{cx, y + PAD - 1, 2, 7 * FONT_SCALE + 2};
+                SDL_RenderFillRect(r, &caret);
+            }
+        } else {
+            SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+            drawText(r, t.name.c_str(), tx, y + PAD, FONT_SCALE);
+        }
     }
     SDL_RenderSetClipRect(r, nullptr);
 }

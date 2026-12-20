@@ -64,9 +64,9 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);  // subtle highlight along the top edge
     SDL_RenderDrawLine(r, l.frame.x, l.frame.y, l.frame.x + l.frame.w - 1, l.frame.y);
 
-    char title[48];
-    if (t.paintable()) std::snprintf(title, sizeof title, "Tileset %d", t.id);
-    else               std::snprintf(title, sizeof title, "TileMap %d - Tileset %d", t.id, t.tilesetId);
+    std::string titleText = t.name;  // a tilemap also names the tileset it uses
+    if (!t.paintable()) titleText += " - " + (source ? source->name : std::string("No tileset"));
+    const char* title = titleText.c_str();
     SDL_Rect clip{l.title.x + 6, l.title.y, SDL_max(0, l.title.w - 12), l.title.h};
     SDL_RenderSetClipRect(r, &clip);  // long titles get cut off at small zoom
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);

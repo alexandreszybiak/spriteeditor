@@ -204,7 +204,7 @@ void NewTileMapDialog::show(int worldX, int worldY, const std::vector<Tileset>& 
     hover = NO_BUTTON;
     entries.clear();
     for (const Tileset& t : sets)
-        if (t.paintable()) entries.push_back({t.id, t.tile, t.w / t.tile, t.h / t.tile});
+        if (t.paintable()) entries.push_back({t.id, t.tile, t.w / t.tile, t.h / t.tile, t.name});
     std::sort(entries.begin(), entries.end(),
               [](const Entry& a, const Entry& b) { return a.id < b.id; });
     // Preselect the tileset picked last time, otherwise the newest one.
@@ -308,12 +308,11 @@ void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
             SDL_RenderFillRect(r, &hl);
         }
         const Entry& e = entries[i];
-        char name[24], info[32];
-        std::snprintf(name, sizeof name, "Tileset %d", e.id);
+        char info[32];
         std::snprintf(info, sizeof info, "%dpx  %dx%d", e.tile, e.cols, e.rows);
         int ty = row.y + (ROW_H - textH) / 2;
         SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-        drawText(r, name, row.x + 8, ty, FONT_SCALE);
+        drawText(r, e.name.c_str(), row.x + 8, ty, FONT_SCALE);
         if (i == selected) SDL_SetRenderDrawColor(r, 215, 225, 245, 255);
         else               SDL_SetRenderDrawColor(r, 150, 150, 160, 255);
         drawText(r, info, row.x + row.w - 8 - textWidth(info, FONT_SCALE), ty, FONT_SCALE);
