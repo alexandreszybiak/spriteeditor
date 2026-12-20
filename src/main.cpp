@@ -6,8 +6,12 @@
 //            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
-//   Brush:   left-drag inside a tileset        1-8: pick brush color
-//   Home:    reset view        F11: toggle fullscreen        Esc: close menu / quit
+//   Tools:   toolbox on the left edge; B: brush, E: eraser, T: tile edit
+//   Paint:   left-drag inside a tileset (brush paints, eraser clears to transparent)
+//            1-8: pick brush color
+//   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
+//            tilemap that uses that tileset to place it
+//   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <algorithm>
@@ -33,6 +37,7 @@ constexpr int   FRAME_BORDER   = 4;      // left, right and bottom edges
 constexpr int   TITLE_H        = 24;     // top bar: drag it to move the tileset
 constexpr SDL_Color FRAME_COLOR        = { 58,  96, 168, 255};
 constexpr SDL_Color FRAME_COLOR_ACTIVE = { 84, 130, 214, 255};  // hovered or being dragged
+constexpr SDL_Color ERASE_COLOR        ={  0,   0,   0,   0};  // what the eraser paints
 
 static const SDL_Color PALETTE[8] = {
     {  0,   0,   0, 255}, {255, 255, 255, 255}, {220,  60,  60, 255}, {240, 150,  50, 255},
@@ -94,24 +99,58 @@ struct Tileset {
     }
     bool contains(int wx, int wy) const { return wx >= x && wx < x + w && wy >= y && wy < y + h; }
 
+    // Column and row of the tile under world pixel (wx, wy); may lie outside the window.
+    void cellAt(int wx, int wy, int& col, int& row) const {
+        col = (int)std::floor((float)(wx - x) / tile);
+        row = (int)std::floor((float)(wy - y) / tile);
+    }
+    // Index of the tile under world pixel (wx, wy), counted row by row; -1 outside the window.
+    int tileIndexAt(int wx, int wy) const {
+        if (!contains(wx, wy)) return -1;
+        int col, row;
+        cellAt(wx, wy, col, row);
+        return row * cols() + col;
+    }
+
     void set(int wx, int wy, SDL_Color c) {
         if (!paintable() || !contains(wx, wy)) return;
         pixels[(wy - y) * w + (wx - x)] = c;
         dirty = true;
     }
 
-    // Bresenham line in world pixels, so fast strokes have no gaps.
-    void line(int x0, int y0, int x1, int y1, SDL_Color c) {
+    // TileMap only: make cell (col, row) show tile `index`.
+    void setCell(int col, int row, int index) {
+        if (paintable() || col < 0 || row < 0 || col >= cols() || row >= rows()) return;
+        tiles[(size_t)row * cols() + col] = index;
+    }
+
+    // Bresenham line from (x0, y0) to (x1, y1), calling plot(x, y) on each point, so fast
+    // strokes have no gaps.
+    template <class Plot>
+    static void forLine(int x0, int y0, int x1, int y1, Plot plot) {
         int dx = std::abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
         int dy = -std::abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
         int err = dx + dy;
         for (;;) {
-            set(x0, y0, c);
+            plot(x0, y0);
             if (x0 == x1 && y0 == y1) break;
             int e2 = 2 * err;
             if (e2 >= dy) { err += dy; x0 += sx; }
             if (e2 <= dx) { err += dx; y0 += sy; }
         }
+    }
+
+    // Tileset: paint a line of pixels between two world pixels.
+    void line(int x0, int y0, int x1, int y1, SDL_Color c) {
+        forLine(x0, y0, x1, y1, [&](int px, int py) { set(px, py, c); });
+    }
+
+    // TileMap: set every cell on the line between the cells under two world pixels to `index`.
+    void lineCells(int x0, int y0, int x1, int y1, int index) {
+        int c0, r0, c1, r1;
+        cellAt(x0, y0, c0, r0);
+        cellAt(x1, y1, c1, r1);
+        forLine(c0, r0, c1, r1, [&](int col, int row) { setCell(col, row, index); });
     }
 };
 
@@ -145,10 +184,9 @@ static bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, i
     return true;
 }
 
-// Add a tilemap window using tileset `tilesetId`, which has `tileCount` tiles of `tile` px, top-left
-// at world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
-static void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy,
-                          int tilesetId, int tile, int tileCount) {
+// Add an empty tilemap window using tileset `tilesetId`, whose tiles are `tile` px, top-left at
+// world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
+static void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile) {
     Tileset t;
     t.kind = Tileset::Kind::TileMap;
     t.id = id;
@@ -156,10 +194,7 @@ static void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy,
     t.x = wx; t.y = wy; t.tile = tile;
     t.w = t.h = tile * TILEMAP_TILES;
     t.dirty = false;
-    // Placeholder until tiles can be placed by hand: cell i shows tile i, the rest stay empty.
-    t.tiles.resize((size_t)t.tileCount());
-    for (int i = 0; i < (int)t.tiles.size(); ++i)
-        t.tiles[i] = i < tileCount ? i : Tileset::EMPTY_TILE;
+    t.tiles.assign((size_t)t.tileCount(), Tileset::EMPTY_TILE);
     sets.push_back(std::move(t));
 }
 
@@ -368,23 +403,115 @@ static void drawText(SDL_Renderer* r, const char* text, int x, int y, int scale)
     }
 }
 
-// Top-left HUD: zoom level and the current brush color.
-static void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush) {
-    char label[16];
-    std::snprintf(label, sizeof label, "ZOOM %dx", zoom);
+// Brush and Eraser paint pixels in a Tileset. TileEdit picks a tile in a Tileset, then paints
+// cells of a TileMap that uses that Tileset with it.
+enum class Tool { Brush, Eraser, TileEdit };
+
+constexpr SDL_Color TILE_PICK_COLOR = {250, 200, 70, 255};  // outline of the picked tile
+
+// Thin vertical toolbox along the left edge of the screen, one button per tool.
+struct Toolbox {
+    static constexpr int W = 44, BTN = 36, GAP = 4;  // screen pixels
+    static constexpr int ICON = 12, ICON_SCALE = 2;  // icons are ICON x ICON, each px drawn 2x2
+    static constexpr Tool TOOLS[] = {Tool::Brush, Tool::Eraser, Tool::TileEdit};
+    static constexpr int COUNT = (int)(sizeof TOOLS / sizeof TOOLS[0]);
+    // Icon bitmaps. '#': outline, 'h': handle, 'c': current brush color, 'w': eraser body,
+    // 'p': eraser tip, 't': picked tile, 'g': other tiles, '.': empty.
+    static constexpr const char* ICONS[COUNT][ICON] = {
+        {"..........hh", ".........hhh", "........hhh.", ".......hhh..",
+         "......hhh...", ".....###....", "....###.....", "...ccc......",
+         "..cccc......", ".cccc.......", ".ccc........", "cc.........."},
+        {"........##..", ".......#ww#.", "......#wwww#", ".....#wwww#.",
+         "....#wwww#..", "...#wwww#...", "..##www#....", ".#pp#w#.....",
+         "#pppp#......", "#ppp#.......", ".#p#........", "..#........."},
+        {"###########.", "#tttt#gggg#.", "#tttt#gggg#.", "#tttt#gggg#.",
+         "#tttt#gggg#.", "###########.", "#gggg#tttt#.", "#gggg#tttt#.",
+         "#gggg#tttt#.", "#gggg#tttt#.", "###########.", "............"},
+    };
+
+    static bool contains(int sx) { return sx >= 0 && sx < W; }
+
+    static SDL_Rect button(int i) {
+        return SDL_Rect{(W - BTN) / 2, GAP + i * (BTN + GAP), BTN, BTN};
+    }
+
+    // Index of the button under screen point (sx, sy), or -1.
+    static int buttonAt(int sx, int sy) {
+        SDL_Point p{sx, sy};
+        for (int i = 0; i < COUNT; ++i) {
+            SDL_Rect b = button(i);
+            if (SDL_PointInRect(&p, &b)) return i;
+        }
+        return -1;
+    }
+
+    static void draw(SDL_Renderer* r, int sh, Tool current, int hover, SDL_Color brush) {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_Rect bar{0, 0, W, sh};
+        SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
+        SDL_RenderFillRect(r, &bar);
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 30);  // edge against the canvas
+        SDL_RenderDrawLine(r, W - 1, 0, W - 1, sh - 1);
+
+        for (int i = 0; i < COUNT; ++i) {
+            SDL_Rect b = button(i);
+            if (TOOLS[i] == current)  SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+            else if (i == hover)      SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
+            else                      continue;
+            SDL_RenderFillRect(r, &b);
+        }
+        for (int i = 0; i < COUNT; ++i) {
+            SDL_Rect b = button(i);
+            int ox = b.x + (BTN - ICON * ICON_SCALE) / 2, oy = b.y + (BTN - ICON * ICON_SCALE) / 2;
+            for (int y = 0; y < ICON; ++y)
+                for (int x = 0; x < ICON; ++x) {
+                    SDL_Color c;
+                    switch (ICONS[i][y][x]) {
+                    case '#': c = {235, 235, 240, 255}; break;
+                    case 'h': c = {176, 124,  76, 255}; break;
+                    case 'c': c = {brush.r, brush.g, brush.b, 255}; break;
+                    case 'w': c = {120, 140, 200, 255}; break;
+                    case 'p': c = {236, 130, 150, 255}; break;
+                    case 't': c = TILE_PICK_COLOR; break;
+                    case 'g': c = { 96,  96, 112, 255}; break;
+                    default: continue;
+                    }
+                    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+                    SDL_Rect px{ox + x * ICON_SCALE, oy + y * ICON_SCALE, ICON_SCALE, ICON_SCALE};
+                    SDL_RenderFillRect(r, &px);
+                }
+        }
+    }
+};
+
+// Top-left HUD (right of the toolbox): zoom level and the current brush color, or with the
+// TileEdit tool the picked tile (`pickSrc` is its tileset, nullptr when no tile is picked).
+static void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
+                    const Tileset* pickSrc, int pickIndex) {
+    char label[32];
+    if (!tileTool)    std::snprintf(label, sizeof label, "ZOOM %dx", zoom);
+    else if (pickSrc) std::snprintf(label, sizeof label, "ZOOM %dx  TILE %d", zoom, pickIndex);
+    else              std::snprintf(label, sizeof label, "ZOOM %dx  PICK A TILE", zoom);
     const int pad = 6, margin = 10, textH = 7 * FONT_SCALE;
     int textW = textWidth(label, FONT_SCALE);
     int swatch = textH;
-    SDL_Rect bg{margin, margin, textW + 3 * pad + swatch, textH + 2 * pad};
+    SDL_Rect bg{Toolbox::W + margin, margin, textW + 3 * pad + swatch, textH + 2 * pad};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
     SDL_RenderFillRect(r, &bg);
     SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
-    drawText(r, label, margin + pad, margin + pad, FONT_SCALE);
+    drawText(r, label, bg.x + pad, margin + pad, FONT_SCALE);
 
-    SDL_Rect sw{margin + 2 * pad + textW, margin + pad, swatch, swatch};
-    SDL_SetRenderDrawColor(r, brush.r, brush.g, brush.b, 255);
-    SDL_RenderFillRect(r, &sw);
+    SDL_Rect sw{bg.x + 2 * pad + textW, margin + pad, swatch, swatch};
+    if (!tileTool) {
+        SDL_SetRenderDrawColor(r, brush.r, brush.g, brush.b, 255);
+        SDL_RenderFillRect(r, &sw);
+    } else if (pickSrc) {
+        SDL_Rect src = pickSrc->tileRect(pickIndex);
+        SDL_SetRenderDrawColor(r, 64, 64, 72, 255);  // behind transparent pixels
+        SDL_RenderFillRect(r, &sw);
+        SDL_RenderCopy(r, pickSrc->tex, &src, &sw);
+    }
     SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
     SDL_RenderDrawRect(r, &sw);
 }
@@ -841,6 +968,7 @@ int main(int, char**) {
     SDL_Cursor* panCursor   = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEALL);
     SDL_Cursor* brushCursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
     SDL_Cursor* grabCursor  = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+    SDL_Cursor* noCursor    = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NO);
     SDL_Cursor* curCursor   = arrowCursor;
 
     int w, h;
@@ -856,6 +984,14 @@ int main(int, char**) {
     NewTileMapDialog mapDialog;
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
+    Tool tool = Tool::Brush;
+    auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
+    int pickTileset = 0;   // TileEdit: id of the tileset the picked tile is from, 0 if none picked
+    int pickTile = -1;     // and the tile's index in it
+    // TileEdit paints only on tilemaps that use the tileset the picked tile comes from.
+    auto canPlaceOn = [&](const Tileset& t) {
+        return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
+    };
 
     bool running = true;
     bool spaceHeld = false;
@@ -869,6 +1005,9 @@ int main(int, char**) {
     int dragMouseX = 0, dragMouseY = 0;  // mouse screen position at that moment
     float wheelAccum = 0;          // collects fractional (touchpad) scrolling until a full step
     Uint64 last = SDL_GetPerformanceCounter();
+
+    // Switching tools ends the current stroke, so it never continues with another tool.
+    auto setTool = [&](Tool t) { tool = t; paintTarget = -1; };
 
     // World pixel under a screen point.
     auto worldPixel = [&](int sx, int sy, int& px, int& py) {
@@ -932,8 +1071,7 @@ int main(int, char**) {
                 }
                 if (act == Action::Create) {
                     const NewTileMapDialog::Entry& ts = mapDialog.chosen();
-                    createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy,
-                                  ts.id, ts.tile, ts.cols * ts.rows);
+                    createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy, ts.id, ts.tile);
                     mapDialog.close();
                 } else if (act == Action::Cancel) {
                     mapDialog.close();
@@ -978,6 +1116,12 @@ int main(int, char**) {
                 }
                 if (panButton) break;
 
+                if (Toolbox::contains(mx)) {  // the toolbox takes every click over it
+                    int b = Toolbox::buttonAt(mx, my);
+                    if (e.button.button == SDL_BUTTON_LEFT && b >= 0) setTool(Toolbox::TOOLS[b]);
+                    break;
+                }
+
                 if (e.button.button == SDL_BUTTON_MIDDLE ||
                     (e.button.button == SDL_BUTTON_LEFT && spaceHeld)) {
                     panButton = e.button.button;
@@ -994,12 +1138,24 @@ int main(int, char**) {
                     if (hit.part == Part::Title) {
                         dragTarget = top;
                         anchorDrag(mx, my);
-                    } else if (hit.part == Part::Body && tilesets[top].paintable()) {
+                    } else if (hit.part == Part::Body) {
+                        Tileset& t = tilesets[top];
                         int px, py;
                         worldPixel(mx, my, px, py);
-                        paintTarget = top;
-                        tilesets[top].set(px, py, brushColor);
-                        lastPx = px; lastPy = py;
+                        if (tool == Tool::TileEdit) {
+                            if (t.paintable()) {  // pick the tile under the mouse
+                                int index = t.tileIndexAt(px, py);
+                                if (index >= 0) { pickTileset = t.id; pickTile = index; }
+                            } else if (canPlaceOn(t)) {
+                                paintTarget = top;
+                                t.lineCells(px, py, px, py, pickTile);
+                                lastPx = px; lastPy = py;
+                            }
+                        } else if (t.paintable()) {
+                            paintTarget = top;
+                            t.set(px, py, paintColor());
+                            lastPx = px; lastPy = py;
+                        }
                     }
                 }
                 break;
@@ -1041,7 +1197,9 @@ int main(int, char**) {
                 } else if (paintTarget >= 0) {
                     int px, py;
                     worldPixel(e.motion.x, e.motion.y, px, py);
-                    tilesets[paintTarget].line(lastPx, lastPy, px, py, brushColor);
+                    Tileset& t = tilesets[paintTarget];
+                    if (t.paintable()) t.line(lastPx, lastPy, px, py, paintColor());
+                    else               t.lineCells(lastPx, lastPy, px, py, pickTile);
                     lastPx = px; lastPy = py;
                 }
                 if (menu.open) menu.hover = menu.itemAt(e.motion.x, e.motion.y);
@@ -1071,6 +1229,9 @@ int main(int, char**) {
                     else running = false;
                     break;
                 case SDLK_SPACE:  spaceHeld = true; break;
+                case SDLK_b:      setTool(Tool::Brush); break;
+                case SDLK_e:      setTool(Tool::Eraser); break;
+                case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_HOME:   cam.reset(w, h); break;
                 case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                     cam.zoomAt(w / 2.0f, h / 2.0f, +1); break;
@@ -1113,12 +1274,22 @@ int main(int, char**) {
         worldPixel(mx, my, hoverPx, hoverPy);
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && paintTarget < 0;
-        Hit hover = idle ? hitTest(tilesets, cam, mx, my) : Hit{};
-        bool overTileset = (idle && hover.part == Part::Body && tilesets[hover.index].paintable()) ||
-                           (paintTarget >= 0 && tilesets[paintTarget].contains(hoverPx, hoverPy));
+        bool overToolbox = Toolbox::contains(mx);
+        Hit hover = idle && !overToolbox ? hitTest(tilesets, cam, mx, my) : Hit{};
+        // The window whose canvas the tool would act on: the one being painted, or the one under
+        // an idle mouse.
+        int aimIndex = paintTarget >= 0 ? paintTarget : hover.part == Part::Body ? hover.index : -1;
+        const Tileset* aim = aimIndex >= 0 && !overToolbox &&
+                             tilesets[aimIndex].contains(hoverPx, hoverPy) ? &tilesets[aimIndex] : nullptr;
+        const bool tileTool = tool == Tool::TileEdit;
+        bool overTileset = aim && aim->paintable() && !tileTool;  // brush / eraser on pixels
+        bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
+        bool placingTile = aim && tileTool && canPlaceOn(*aim);   // TileEdit over a matching tilemap
+        bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
         SDL_Cursor* want = (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : hover.part == Part::Title ? grabCursor
-                         : overTileset ? brushCursor : arrowCursor;
+                         : tileBlocked ? noCursor
+                         : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
         if (want != curCursor) { SDL_SetCursor(want); curCursor = want; }
         int activeFrame = dragTarget >= 0 ? dragTarget
                         : hover.part == Part::Title ? hover.index : -1;
@@ -1133,21 +1304,56 @@ int main(int, char**) {
                 SDL_UpdateTexture(t.tex, nullptr, t.pixels.data(), t.w * (int)sizeof(SDL_Color));
                 t.dirty = false;
             }
+        // Outline a whole tile of window `t` with a `thick`-pixel border.
+        auto outlineTile = [&](const Tileset& t, int col, int row, SDL_Color c, int thick) {
+            SDL_Rect rc = worldRect(cam, t.x + col * t.tile, t.y + row * t.tile, t.tile, t.tile);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
+            for (int k = 0; k < thick && rc.w > 2 * k && rc.h > 2 * k; ++k) {
+                SDL_Rect ring{rc.x + k, rc.y + k, rc.w - 2 * k, rc.h - 2 * k};
+                SDL_RenderDrawRect(renderer, &ring);
+            }
+        };
+        const Tileset* pickSrc = pickTile >= 0 ? findTileset(tilesets, pickTileset) : nullptr;
         for (int i = 0; i < (int)tilesets.size(); ++i) {
             const Tileset& t = tilesets[i];
             const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
             drawTileset(renderer, cam, t, source, w, h, i == activeFrame);
+            // With TileEdit, mark the picked tile in its tileset (drawn here so windows on top
+            // still cover it).
+            if (tileTool && &t == pickSrc)
+                outlineTile(t, pickTile % t.cols(), pickTile / t.cols(), TILE_PICK_COLOR, 2);
         }
 
-        if (overTileset) {  // outline the pixel the brush would paint
+        if (pickingTile) {  // the tile a click would pick
+            int col, row;
+            aim->cellAt(hoverPx, hoverPy, col, row);
+            outlineTile(*aim, col, row, SDL_Color{255, 255, 255, 200}, 1);
+        }
+        if (placingTile && pickSrc) {  // ghost of the picked tile in the cell a click would set
+            int col, row;
+            aim->cellAt(hoverPx, hoverPy, col, row);
+            SDL_Rect src = pickSrc->tileRect(pickTile);
+            SDL_Rect cell = worldRect(cam, aim->x + col * aim->tile, aim->y + row * aim->tile,
+                                      aim->tile, aim->tile);
+            SDL_SetTextureAlphaMod(pickSrc->tex, 170);
+            SDL_RenderCopy(renderer, pickSrc->tex, &src, &cell);
+            SDL_SetTextureAlphaMod(pickSrc->tex, 255);
+            outlineTile(*aim, col, row, TILE_PICK_COLOR, 1);
+        }
+
+        if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
+            SDL_Color c = tool == Tool::Eraser ? SDL_Color{255, 255, 255, 255} : brushColor;
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(renderer, brushColor.r, brushColor.g, brushColor.b, 200);
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 200);
             if (cam.zoom >= 3) SDL_RenderDrawRect(renderer, &px);
             else               SDL_RenderFillRect(renderer, &px);
         }
 
-        drawHud(renderer, cam.zoom, brushColor);
+        int toolHover = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
+        Toolbox::draw(renderer, h, tool, toolHover, brushColor);
+        drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);
         if (mapDialog.open) mapDialog.draw(renderer, w, h);
@@ -1158,6 +1364,7 @@ int main(int, char**) {
         SDL_DestroyTexture(t.tex);
         SDL_DestroyTexture(t.checker);
     }
+    SDL_FreeCursor(noCursor);
     SDL_FreeCursor(grabCursor);
     SDL_FreeCursor(brushCursor);
     SDL_FreeCursor(panCursor);
