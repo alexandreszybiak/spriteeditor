@@ -5,7 +5,8 @@
 struct Tileset;
 
 // Select makes the Tileset or TileMap under the mouse the current selection; clicks pass through
-// transparent pixels to the windows underneath. Brush and Eraser paint pixels in a Tileset.
+// transparent pixels to the windows underneath. Brush and Eraser paint pixels in a Tileset, or
+// through a TileMap into the Tileset tile under each of its cells.
 // TileEdit picks a tile in a Tileset, then paints cells of a TileMap that uses that Tileset with it.
 enum class Tool { Select, Brush, Eraser, TileEdit };
 

@@ -41,6 +41,11 @@ struct Tileset {
     // For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).
     bool opaqueAt(int wx, int wy, const Tileset* source) const;
 
+    // TileMap only: the pixel of `source` (the tileset it uses) shown at world pixel (wx, wy), in
+    // `source`'s texture coordinates. False where nothing is shown: outside the map, on an empty
+    // cell, or when `source` is missing or has another tile size.
+    bool sourcePixel(int wx, int wy, const Tileset* source, int& tx, int& ty) const;
+
     void set(int wx, int wy, SDL_Color c);
 
     // TileMap only: make cell (col, row) show tile `index`.
@@ -67,6 +72,10 @@ struct Tileset {
 
     // TileMap: set every cell on the line between the cells under two world pixels to `index`.
     void lineCells(int x0, int y0, int x1, int y1, int index);
+
+    // TileMap: paint a line of pixels between two world pixels into `source`, the tileset it
+    // uses: each pixel lands on the tile its cell shows. Pixels over empty cells are skipped.
+    void lineThrough(Tileset& source, int x0, int y0, int x1, int y1, SDL_Color c) const;
 };
 
 // Add a tileset of `cols` x `rows` tiles of `tile` x `tile` pixels, top-left at world (wx, wy).
@@ -79,6 +88,7 @@ void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tiles
 
 // The tileset with this id, or nullptr if there is none.
 const Tileset* findTileset(const std::vector<Tileset>& sets, int id);
+Tileset* findTileset(std::vector<Tileset>& sets, int id);
 
 // A stable reference to a window (indices change when windows are reordered, ids do not).
 struct WindowRef {

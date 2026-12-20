@@ -12,7 +12,8 @@
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
-//   Paint:   left-drag inside a tileset (brush paints, eraser clears to transparent)
+//   Paint:   left-drag inside a tileset (brush paints, eraser clears to transparent); inside a
+//            tilemap, paints the tileset tile each cell shows (empty cells are skipped)
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it
 //   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
@@ -102,6 +103,16 @@ int main(int, char**) {
     auto worldPixel = [&](int sx, int sy, int& px, int& py) {
         px = (int)std::floor(cam.toWorldX((float)sx));
         py = (int)std::floor(cam.toWorldY((float)sy));
+    };
+
+    // Brush / Eraser stroke segment on window `t`: a tileset's own pixels, or for a tilemap the
+    // pixels of its tileset's tiles shown under the stroke.
+    auto paintPixels = [&](Tileset& t, int x0, int y0, int x1, int y1) {
+        if (t.paintable()) {
+            t.line(x0, y0, x1, y1, paintColor());
+        } else if (Tileset* src = findTileset(tilesets, t.tilesetId)) {
+            t.lineThrough(*src, x0, y0, x1, y1, paintColor());
+        }
     };
 
     // Start (or restart, after a zoom) a title-bar drag from the current mouse position.
@@ -257,9 +268,10 @@ int main(int, char**) {
                                 t.lineCells(px, py, px, py, pickTile);
                                 lastPx = px; lastPy = py;
                             }
-                        } else if (t.paintable()) {
+                        } else if (tool == Tool::Brush || tool == Tool::Eraser) {
+                            // On a tilemap, paint into the tileset tile under the cell.
                             paintTarget = top;
-                            t.set(px, py, paintColor());
+                            paintPixels(t, px, py, px, py);
                             lastPx = px; lastPy = py;
                         }
                     }
@@ -304,8 +316,8 @@ int main(int, char**) {
                     int px, py;
                     worldPixel(e.motion.x, e.motion.y, px, py);
                     Tileset& t = tilesets[paintTarget];
-                    if (t.paintable()) t.line(lastPx, lastPy, px, py, paintColor());
-                    else               t.lineCells(lastPx, lastPy, px, py, pickTile);
+                    if (tool == Tool::TileEdit) t.lineCells(lastPx, lastPy, px, py, pickTile);
+                    else                        paintPixels(t, lastPx, lastPy, px, py);
                     lastPx = px; lastPy = py;
                 }
                 if (menu.open) menu.hover = menu.itemAt(e.motion.x, e.motion.y);
@@ -396,7 +408,12 @@ int main(int, char**) {
                              tilesets[aimIndex].contains(hoverPx, hoverPy) ? &tilesets[aimIndex] : nullptr;
         const bool tileTool = tool == Tool::TileEdit;
         const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser;
-        bool overTileset = aim && aim->paintable() && paintTool;  // brush / eraser on pixels
+        // Brush / eraser on pixels: a tileset's, or on a tilemap those of the tile its cell shows.
+        int srcPx, srcPy;
+        bool overTileset = aim && paintTool &&
+            (aim->paintable() ||
+             aim->sourcePixel(hoverPx, hoverPy, findTileset(tilesets, aim->tilesetId), srcPx, srcPy));
+        bool paintBlocked = aim && paintTool && !overTileset;  // tilemap: empty cell, no tileset
         // Select: the window a click would select (its title bar drags instead, as with any tool).
         int selectHover = tool == Tool::Select && idle && !overUI && hover.part != Part::Title
                         ? pickWindow(tilesets, hoverPx, hoverPy) : -1;
@@ -405,7 +422,7 @@ int main(int, char**) {
         bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
         SDL_Cursor* want = (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : hover.part == Part::Title ? grabCursor
-                         : tileBlocked ? noCursor
+                         : tileBlocked || paintBlocked ? noCursor
                          : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
         if (want != curCursor) { SDL_SetCursor(want); curCursor = want; }
         int activeFrame = dragTarget >= 0 ? dragTarget

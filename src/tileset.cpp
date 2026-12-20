@@ -18,15 +18,22 @@ int Tileset::tileIndexAt(int wx, int wy) const {
 bool Tileset::opaqueAt(int wx, int wy, const Tileset* source) const {
     if (!contains(wx, wy)) return false;
     if (paintable()) return pixels[(size_t)(wy - y) * w + (wx - x)].a > 0;
-    // TileMap: the pixel of the tile its cell shows (tiles are drawn only when the sizes match).
-    if (!source || source->tile != tile) return false;
+    // TileMap: the pixel of the tile its cell shows.
+    int tx, ty;
+    return sourcePixel(wx, wy, source, tx, ty) && source->pixels[(size_t)ty * source->w + tx].a > 0;
+}
+
+bool Tileset::sourcePixel(int wx, int wy, const Tileset* source, int& tx, int& ty) const {
+    // Tiles are drawn only when the sizes match.
+    if (paintable() || !contains(wx, wy) || !source || source->tile != tile) return false;
     int col, row;
     cellAt(wx, wy, col, row);
     int index = tiles[(size_t)row * cols() + col];
     if (index < 0 || index >= source->tileCount()) return false;
     SDL_Rect src = source->tileRect(index);
-    int sx = src.x + (wx - x) - col * tile, sy = src.y + (wy - y) - row * tile;
-    return source->pixels[(size_t)sy * source->w + sx].a > 0;
+    tx = src.x + (wx - x) - col * tile;
+    ty = src.y + (wy - y) - row * tile;
+    return true;
 }
 
 void Tileset::set(int wx, int wy, SDL_Color c) {
@@ -49,6 +56,13 @@ void Tileset::lineCells(int x0, int y0, int x1, int y1, int index) {
     cellAt(x0, y0, c0, r0);
     cellAt(x1, y1, c1, r1);
     forLine(c0, r0, c1, r1, [&](int col, int row) { setCell(col, row, index); });
+}
+
+void Tileset::lineThrough(Tileset& source, int x0, int y0, int x1, int y1, SDL_Color c) const {
+    forLine(x0, y0, x1, y1, [&](int px, int py) {
+        int tx, ty;
+        if (sourcePixel(px, py, &source, tx, ty)) source.set(source.x + tx, source.y + ty, c);
+    });
 }
 
 bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, int wy,
@@ -83,6 +97,10 @@ const Tileset* findTileset(const std::vector<Tileset>& sets, int id) {
     for (const Tileset& t : sets)
         if (t.paintable() && t.id == id) return &t;
     return nullptr;
+}
+
+Tileset* findTileset(std::vector<Tileset>& sets, int id) {
+    return const_cast<Tileset*>(findTileset(static_cast<const std::vector<Tileset>&>(sets), id));
 }
 
 int findWindow(const std::vector<Tileset>& sets, WindowRef ref) {
