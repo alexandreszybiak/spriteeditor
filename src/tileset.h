@@ -97,6 +97,16 @@ struct Tileset {
     // Tileset: paint a line of pixels between two world pixels.
     void line(int x0, int y0, int x1, int y1, SDL_Color c);
 
+    // Paint bucket. Tileset: from world pixel (wx, wy), give `c` to the pixels the same color
+    // as that one: with `contiguous`, those connected to it through same-colored neighbors (up,
+    // down, left, right) within the tileset; otherwise every such pixel of the tileset. Fully
+    // transparent pixels all count as one color.
+    void fill(int wx, int wy, SDL_Color c, bool contiguous);
+    // TileMap / AnimationViewer: the same over the pixels it shows, painted into `source`, the
+    // tileset it uses (each pixel lands on the tile its cell shows; empty cells stop the fill).
+    // Colors are compared as they were before the fill, even where a tile is shown more than once.
+    void fillThrough(Tileset& source, int wx, int wy, SDL_Color c, bool contiguous) const;
+
     // TileMap / AnimationViewer: set every cell on the line between the cells under two world
     // pixels to `index`.
     void lineCells(int x0, int y0, int x1, int y1, int index);

@@ -1,5 +1,6 @@
 #include "toolbox.h"
 #include "config.h"
+#include "layers_panel.h"
 #include "text.h"
 #include "tileset.h"
 #include <cstdio>
@@ -86,23 +87,86 @@ void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSw
     }
 }
 
+SDL_Rect PropertyBar::bar(int sw) {
+    return SDL_Rect{Toolbox::W, 0, SDL_max(0, sw - Toolbox::W - LayersPanel::W), H};
+}
+
+static int toolIndex(Tool t) {
+    for (int i = 0; i < Toolbox::COUNT; ++i)
+        if (Toolbox::TOOLS[i] == t) return i;
+    return 0;
+}
+
+static constexpr const char* CONTIGUOUS = "Contiguous";
+
+// Left edge of the tool's options: after its name and a separator.
+static int optionsX(Tool current) {
+    return Toolbox::W + PropertyBar::PAD + textWidth(Toolbox::NAMES[toolIndex(current)]) +
+           2 * PropertyBar::PAD + 1;
+}
+
+SDL_Rect PropertyBar::contiguousBox(Tool current) {
+    if (current != Tool::Fill) return SDL_Rect{0, 0, 0, 0};
+    int x = optionsX(current);
+    return SDL_Rect{x - 4, (H - BOX) / 2 - 4, BOX + 6 + textWidth(CONTIGUOUS) + 8, BOX + 8};
+}
+
+void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous,
+                       bool hoverContiguous) {
+    SDL_Rect b = bar(sw);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
+    SDL_RenderFillRect(r, &b);
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 30);  // edge against the canvas
+    SDL_RenderDrawLine(r, b.x, b.y + b.h - 1, b.x + b.w - 1, b.y + b.h - 1);
+
+    const int textY = (H - TEXT_H) / 2;
+    SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
+    drawText(r, Toolbox::NAMES[toolIndex(current)], b.x + PAD, textY);
+    const int sepX = optionsX(current) - PAD - 1;
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 40);
+    SDL_RenderDrawLine(r, sepX, 6, sepX, H - 7);
+
+    if (current == Tool::Fill) {
+        SDL_Rect area = contiguousBox(current);
+        if (hoverContiguous) {
+            SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
+            SDL_RenderFillRect(r, &area);
+        }
+        SDL_Rect box{area.x + 4, (H - BOX) / 2, BOX, BOX};
+        if (contiguous) {
+            SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+            SDL_RenderFillRect(r, &box);
+            SDL_SetRenderDrawColor(r, 255, 255, 255, 255);  // check mark
+            const int x0 = box.x + 2, y0 = box.y + box.h / 2;
+            for (int k = 0; k < 2; ++k) {
+                SDL_RenderDrawLine(r, x0, y0 + k - 1, x0 + 3, y0 + 3 + k - 1);
+                SDL_RenderDrawLine(r, x0 + 3, y0 + 3 + k - 1, box.x + box.w - 3, box.y + 2 + k);
+            }
+        }
+        SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
+        SDL_RenderDrawRect(r, &box);
+        drawText(r, CONTIGUOUS, box.x + BOX + 6, textY);
+    }
+}
+
 void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
              const Tileset* pickSrc, int pickIndex, const char* status, bool statusError) {
     char label[32];
     if (!tileTool)    std::snprintf(label, sizeof label, "ZOOM %dx", zoom);
     else if (pickSrc) std::snprintf(label, sizeof label, "ZOOM %dx  TILE %d", zoom, pickIndex);
     else              std::snprintf(label, sizeof label, "ZOOM %dx  PICK A TILE", zoom);
-    const int pad = 6, margin = 10, textH = TEXT_H;
+    const int pad = 6, margin = 10, textH = TEXT_H, top = PropertyBar::H + margin;
     int textW = textWidth(label);
     int swatch = textH;
-    SDL_Rect bg{Toolbox::W + margin, margin, textW + 3 * pad + swatch, textH + 2 * pad};
+    SDL_Rect bg{Toolbox::W + margin, top, textW + 3 * pad + swatch, textH + 2 * pad};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
     SDL_RenderFillRect(r, &bg);
     SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
-    drawText(r, label, bg.x + pad, margin + pad);
+    drawText(r, label, bg.x + pad, top + pad);
 
-    SDL_Rect sw{bg.x + 2 * pad + textW, margin + pad, swatch, swatch};
+    SDL_Rect sw{bg.x + 2 * pad + textW, top + pad, swatch, swatch};
     if (!tileTool) {
         SDL_SetRenderDrawColor(r, brush.r, brush.g, brush.b, 255);
         SDL_RenderFillRect(r, &sw);

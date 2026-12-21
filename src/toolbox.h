@@ -1,6 +1,7 @@
-// Tools, the toolbox along the left edge, and the HUD next to it.
+// Tools, the toolbox along the left edge, the tool property bar along the top, and the HUD.
 #pragma once
 #include <SDL.h>
+#include "config.h"
 
 struct Tileset;
 
@@ -9,14 +10,16 @@ struct Tileset;
 // through a TileMap into the Tileset tile under each of its cells.
 // TileEdit picks a tile in a Tileset, then paints cells of a TileMap that uses that Tileset with it.
 // Offset (O) drags the pixels of one Tileset tile around, wrapping within that tile.
-enum class Tool { Select, Brush, Eraser, TileEdit, Offset };
+// Fill (F) is the paint bucket: a click recolors the area of same-colored pixels under it (see
+// Tileset::fill), with the Contiguous option of the property bar.
+enum class Tool { Select, Brush, Eraser, TileEdit, Offset, Fill };
 
 // Thin vertical toolbox along the left edge of the screen, one button per tool.
 struct Toolbox {
     static constexpr int W = 44, BTN = 36, GAP = 4;  // screen pixels
     static constexpr int ICON = 12, ICON_SCALE = 2;  // icons are ICON x ICON, each px drawn 2x2
     static constexpr Tool TOOLS[] = {Tool::Select, Tool::Brush, Tool::Eraser, Tool::TileEdit,
-                                     Tool::Offset};
+                                     Tool::Offset, Tool::Fill};
     static constexpr int COUNT = (int)(sizeof TOOLS / sizeof TOOLS[0]);
     // Icon bitmaps. '#': outline, 's': arrow fill, 'h': handle, 'c': current brush color,
     // 'w': eraser body, 'p': eraser tip, 't': picked tile, 'g': other tiles, '.': empty.
@@ -36,7 +39,13 @@ struct Toolbox {
         {"gggggggggggg", "g....##....g", "g...####...g", "g....##....g",
          "g.#..##..#.g", "g##########g", "g##########g", "g.#..##..#.g",
          "g....##....g", "g...####...g", "g....##....g", "gggggggggggg"},
+        {"....##......", "...#..#.....", "...#..#.....", "..########..",
+         ".#cccccccc#.", ".#ssssssss#c", ".#ssssssss#c", "..#ssssss#.c",
+         "..#ssssss#.c", "..#ssssss#..", "...######...", "............"},
     };
+    // Names shown in the property bar, one per tool.
+    static constexpr const char* NAMES[COUNT] = {"Select", "Brush", "Eraser", "Tile Edit",
+                                                 "Offset", "Paint Bucket"};
 
     static bool contains(int sx) { return sx >= 0 && sx < W; }
 
@@ -63,8 +72,29 @@ struct Toolbox {
                      SDL_Color brush);
 };
 
-// Top-left HUD (right of the toolbox): zoom level and the current brush color, or with the
-// TileEdit tool the picked tile (`pickSrc` is its tileset, nullptr when no tile is picked).
+// Tool property bar along the top of the screen, between the toolbox and the layers panel: the
+// current tool's name, then its options (Fill: a Contiguous checkbox).
+struct PropertyBar {
+    static constexpr int H = 32, PAD = 10;  // screen pixels
+    static constexpr int BOX = TEXT_H + 2;  // checkbox size
+
+    // The bar on a screen `sw` pixels wide.
+    static SDL_Rect bar(int sw);
+    static bool contains(int sx, int sy, int sw) {
+        SDL_Point p{sx, sy};
+        SDL_Rect b = bar(sw);
+        return SDL_PointInRect(&p, &b);
+    }
+    // The Contiguous checkbox with its label (all of it clickable); empty for tools without it.
+    static SDL_Rect contiguousBox(Tool current);
+
+    // `hoverContiguous`: the mouse is over the Contiguous checkbox.
+    static void draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, bool hoverContiguous);
+};
+
+// Top-left HUD (right of the toolbox, under the property bar): zoom level and the current brush
+// color, or with the TileEdit tool the picked tile (`pickSrc` is its tileset, nullptr when no
+// tile is picked).
 // `status`, if not nullptr, is a short message (such as SAVED) shown in a box below, in red
 // when `statusError`.
 void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,

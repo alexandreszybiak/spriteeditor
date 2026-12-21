@@ -99,6 +99,68 @@ void Tileset::lineThrough(Tileset& source, int x0, int y0, int x1, int y1, SDL_C
     });
 }
 
+static bool sameColor(SDL_Color a, SDL_Color b) {
+    if (a.a == 0 && b.a == 0) return true;  // transparent is transparent, whatever its RGB
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+// Flood fill over the w x h pixels of a window. `at(px, py)` is the index in `dst` of the pixel
+// shown at window pixel (px, py), -1 where none is shown. The pixels to change are all found
+// before any is written, so a pixel of `dst` shown in several places is judged by its old color.
+// True if anything changed.
+template <class At>
+static bool fillPixels(std::vector<SDL_Color>& dst, int w, int h, int px, int py, SDL_Color c,
+                       bool contiguous, At at) {
+    if (px < 0 || py < 0 || px >= w || py >= h) return false;
+    const int seed = at(px, py);
+    if (seed < 0) return false;
+    const SDL_Color target = dst[seed];
+    if (sameColor(target, c)) return false;  // nothing would change
+    auto matches = [&](int i) { return i >= 0 && sameColor(dst[i], target); };
+    std::vector<int> hits;
+    if (!contiguous) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                int i = at(x, y);
+                if (matches(i)) hits.push_back(i);
+            }
+    } else {
+        std::vector<bool> seen((size_t)w * h);
+        std::vector<SDL_Point> todo{{px, py}};
+        seen[(size_t)py * w + px] = true;
+        while (!todo.empty()) {
+            SDL_Point p = todo.back();
+            todo.pop_back();
+            if (!matches(at(p.x, p.y))) continue;
+            hits.push_back(at(p.x, p.y));
+            const SDL_Point next[4] = {{p.x - 1, p.y}, {p.x + 1, p.y}, {p.x, p.y - 1}, {p.x, p.y + 1}};
+            for (SDL_Point n : next) {
+                if (n.x < 0 || n.y < 0 || n.x >= w || n.y >= h) continue;
+                size_t s = (size_t)n.y * w + n.x;
+                if (!seen[s]) { seen[s] = true; todo.push_back(n); }
+            }
+        }
+    }
+    for (int i : hits) dst[i] = c;
+    return !hits.empty();
+}
+
+void Tileset::fill(int wx, int wy, SDL_Color c, bool contiguous) {
+    if (!paintable()) return;
+    if (fillPixels(pixels, w, h, wx - x, wy - y, c, contiguous,
+                   [&](int px, int py) { return py * w + px; }))
+        dirty = true;
+}
+
+void Tileset::fillThrough(Tileset& source, int wx, int wy, SDL_Color c, bool contiguous) const {
+    if (paintable()) return;
+    auto at = [&](int px, int py) {
+        int tx, ty;
+        return sourcePixel(x + px, y + py, &source, tx, ty) ? ty * source.w + tx : -1;
+    };
+    if (fillPixels(source.pixels, w, h, wx - x, wy - y, c, contiguous, at)) source.dirty = true;
+}
+
 bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, int wy,
                    int tile, int cols, int rows) {
     Tileset t;

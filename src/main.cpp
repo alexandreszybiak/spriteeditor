@@ -14,7 +14,9 @@
 //            frame shown), next frame (previous / next wrap around), + (adds an empty frame
 //            after the current one and shows it), and the frame counter. Previous, next and +
 //            stop playback
-//   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit, O: offset
+//   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit, O: offset,
+//            F: paint bucket. The property bar along the top shows the current tool and its
+//            options
 //   View:    G hides or shows the grids (world and tile), window frames and the
 //            selection outline, to see the pixels alone
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
@@ -42,6 +44,12 @@
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
 //            The selection can be painted even where other windows cover it; another window
 //            only where no other window overlaps it, which makes it the current selection
+//   Fill:    left-click with the paint bucket gives the brush color to the pixels the same color
+//            as the one clicked (all fully transparent pixels count as one color): with
+//            Contiguous checked in the property bar (the default), those connected to it up,
+//            down, left or right; unchecked, every one of them in the window. Inside a tilemap
+//            it fills the pixels shown, painting the tiles under them (empty cells stop it).
+//            Same rule as Paint for which window it acts on
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it), or click an
@@ -160,6 +168,7 @@ int main(int, char**) {
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
+    bool fillContiguous = true;  // Fill: only the connected area (property bar checkbox)
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
     int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
@@ -179,7 +188,7 @@ int main(int, char**) {
     auto canPlaceOn = [&](const Tileset& t) {
         return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
     };
-    // Window a Brush / Eraser / TileEdit / Offset stroke starting at world pixel (wx, wy) acts
+    // Window a Brush / Eraser / Fill / TileEdit / Offset stroke starting at world pixel (wx, wy) acts
     // on, given `hit`, the topmost window part under the mouse; -1 if none. The current layer,
     // even where other windows cover it; else the window clicked, where no other window overlaps
     // it and the tool has something to act on there (it then becomes the current layer).
@@ -613,6 +622,13 @@ int main(int, char**) {
                     if (e.button.button == SDL_BUTTON_LEFT && c >= 0) brushColor = PALETTE[c];
                     break;
                 }
+                if (PropertyBar::contains(mx, my, w)) {  // so does the property bar
+                    SDL_Rect cb = PropertyBar::contiguousBox(tool);
+                    SDL_Point p{mx, my};
+                    if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&p, &cb))
+                        fillContiguous = !fillContiguous;
+                    break;
+                }
                 if (LayersPanel::contains(mx, w)) {  // so does the layers panel
                     int i = layers.layerAt(mx, my, w, h, (int)tilesets.size());
                     if (e.button.button == SDL_BUTTON_LEFT && i >= 0) {
@@ -656,12 +672,21 @@ int main(int, char**) {
                         break;
                     }
                     if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::TileEdit ||
-                        tool == Tool::Offset) {
+                        tool == Tool::Offset || tool == Tool::Fill) {
                         // Start a stroke on the current layer, or on a window it is allowed to
                         // switch to; the window stays where it is in the window order.
                         int px, py;
                         worldPixel(mx, my, px, py);
                         int target = strokeTarget(px, py, hit);
+                        if (target >= 0 && tool == Tool::Fill) {  // a single click, no stroke
+                            Tileset& t = tilesets[target];
+                            selection = WindowRef{t.kind, t.id};
+                            if (t.paintable())
+                                t.fill(px, py, brushColor, fillContiguous);
+                            else if (Tileset* src = findTileset(tilesets, t.tilesetId))
+                                t.fillThrough(*src, px, py, brushColor, fillContiguous);
+                            break;
+                        }
                         if (target >= 0) {
                             Tileset& t = tilesets[target];
                             selection = WindowRef{t.kind, t.id};
@@ -785,6 +810,7 @@ int main(int, char**) {
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_o:      setTool(Tool::Offset); break;
+                case SDLK_f:      setTool(Tool::Fill); break;
                 case SDLK_g:      showChrome = !showChrome; break;
                 case SDLK_s:
                     if (e.key.keysym.mod & KMOD_CTRL) saveNow();
@@ -867,10 +893,11 @@ int main(int, char**) {
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && resizeTarget < 0 && paintTarget < 0 && layers.pressed < 0;
         bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
+                      PropertyBar::contains(mx, my, w) ||
                       overViewerBar(mx, my);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         const bool tileTool = tool == Tool::TileEdit;
-        const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser;
+        const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Fill;
         const bool offsetTool = tool == Tool::Offset;
         // The window whose canvas the tool would act on: the one being painted, or under an idle
         // mouse (off title bars) the stroke target for brush / eraser / tile edit / offset, else
@@ -1058,6 +1085,10 @@ int main(int, char**) {
         int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
         int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
+        SDL_Rect contiguousBox = PropertyBar::contiguousBox(tool);
+        SDL_Point mouse{mx, my};
+        PropertyBar::draw(renderer, w, tool, fillContiguous,
+                          !menu.open && !modal && SDL_PointInRect(&mouse, &contiguousBox));
         int layerHover = !menu.open && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
         layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my);
