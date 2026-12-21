@@ -10,12 +10,12 @@
 struct LayersPanel {
     static constexpr int W = 200;                          // screen pixels
     static constexpr int PAD = 8;
-    static constexpr int ROW_H = 7 * FONT_SCALE + 2 * PAD;  // one layer per row
-    static constexpr int HEADER_H = ROW_H;                  // "LAYERS" title above the list
-    static constexpr int CHIP = 7 * FONT_SCALE;             // kind color square before the name
+    static constexpr int ROW_H = TEXT_H + 2 * PAD;  // one layer per row
+    static constexpr int HEADER_H = ROW_H;          // "LAYERS" title above the list
+    static constexpr int CHIP = TEXT_H;             // kind color square before the name
 
-    // Longest name that fits in a row, after the kind chip.
-    static constexpr int NAME_MAX = (W - 3 * PAD - CHIP + FONT_SCALE) / (6 * FONT_SCALE);
+    // Widest name (screen px) that fits in a row after the kind chip, with room for the caret.
+    static constexpr int NAME_W = W - 3 * PAD - CHIP - 4;
 
     int scroll = 0;  // rows scrolled off the top
 

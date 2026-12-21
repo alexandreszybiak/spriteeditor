@@ -1,9 +1,15 @@
-// Tiny 5x7 bitmap font for the HUD, menus and dialogs.
+// UI text for the HUD, menus and dialogs, drawn with a TrueType system font (Segoe UI).
 #pragma once
 #include <SDL.h>
 
-// Width in screen pixels of `text` drawn at `scale`.
-int textWidth(const char* text, int scale);
+// Load the font and bake its printable ASCII glyphs into a texture. Call once after creating
+// the renderer; false (with a message on stderr) if no font could be loaded.
+bool initText(SDL_Renderer* r);
+void quitText();
 
-// Draw `text` with its top-left at (x, y) in the current draw color; each font pixel is `scale` px.
-void drawText(SDL_Renderer* r, const char* text, int x, int y, int scale);
+// Width in screen pixels of `text`.
+int textWidth(const char* text);
+
+// Draw `text` in the current draw color. (x, y) is the top-left of its capital letters, which
+// are TEXT_H pixels tall; descenders go below that. Characters outside printable ASCII are skipped.
+void drawText(SDL_Renderer* r, const char* text, int x, int y);

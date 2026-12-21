@@ -11,7 +11,7 @@ constexpr int   MAX_TILE_SIZE  = 256;    // New Tileset dialog limits
 constexpr int   MAX_TILES      = 256;    // per side
 constexpr int   MAX_TILESET_PX = 4096;   // per side, so the texture fits on any GPU
 constexpr int   DRAG_THRESHOLD = 4;      // right-button movement (px) before a click becomes a pan
-constexpr int   FONT_SCALE     = 2;      // HUD/menu text: each font pixel is this many screen px
+constexpr int   TEXT_H         = 10;     // UI text: height in screen px of its capital letters
 // Tileset window frame, in screen pixels (stays the same size at every zoom).
 constexpr int   FRAME_BORDER   = 4;      // left, right and bottom edges
 constexpr int   TITLE_H        = 24;     // top bar: drag it to move the tileset

@@ -20,7 +20,8 @@ void LayersPanel::scrollBy(int rows, int sh, int count) {
 void LayersPanel::beginRename(const std::vector<Tileset>& sets, int index, int sh) {
     const Tileset& t = sets[index];
     renaming = WindowRef{t.kind, t.id};
-    editText = t.name.substr(0, NAME_MAX);
+    editText = t.name;
+    while (textWidth(editText.c_str()) > NAME_W) editText.pop_back();
     int row = (int)sets.size() - 1 - index;  // rows list the windows front to back
     if (row < scroll) scroll = row;
     else if (row >= scroll + visibleRows(sh)) scroll = row - visibleRows(sh) + 1;
@@ -41,10 +42,9 @@ void LayersPanel::endRename(std::vector<Tileset>& sets, bool keep) {
 void LayersPanel::onText(const char* s) {
     for (; *s; ++s) {
         char c = *s;
-        // Only what the bitmap font can draw (lowercase shows as uppercase).
-        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                  c == ' ' || c == '-';
-        if (ok && (int)editText.size() < NAME_MAX) editText += c;
+        if (c < 32 || c > 126) continue;  // only what the UI font draws: printable ASCII
+        editText += c;
+        if (textWidth(editText.c_str()) > NAME_W) editText.pop_back();  // keep it in the row
     }
 }
 
@@ -66,13 +66,13 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
     SDL_RenderDrawLine(r, x0, 0, x0, sh - 1);
 
     SDL_SetRenderDrawColor(r, 160, 160, 172, 255);
-    drawText(r, "LAYERS", x0 + PAD, PAD, FONT_SCALE);
+    drawText(r, "LAYERS", x0 + PAD, PAD);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 30);
     SDL_RenderDrawLine(r, x0 + 1, HEADER_H - 1, sw - 1, HEADER_H - 1);
 
     if (count == 0) {
         SDL_SetRenderDrawColor(r, 110, 110, 122, 255);
-        drawText(r, "NONE", x0 + PAD, HEADER_H + PAD, FONT_SCALE);
+        drawText(r, "NONE", x0 + PAD, HEADER_H + PAD);
         return;
     }
 
@@ -108,15 +108,15 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
             SDL_RenderFillRect(r, &field);
             SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
             SDL_RenderDrawRect(r, &field);
-            drawText(r, editText.c_str(), tx, y + PAD, FONT_SCALE);
+            drawText(r, editText.c_str(), tx, y + PAD);
             if (SDL_GetTicks() / 500 % 2 == 0) {  // blinking caret after the text
-                int cx = tx + (editText.empty() ? 0 : textWidth(editText.c_str(), FONT_SCALE) + 2);
-                SDL_Rect caret{cx, y + PAD - 1, 2, 7 * FONT_SCALE + 2};
+                int cx = tx + (editText.empty() ? 0 : textWidth(editText.c_str()) + 1);
+                SDL_Rect caret{cx, y + PAD - 2, 2, TEXT_H + 4};
                 SDL_RenderFillRect(r, &caret);
             }
         } else {
             SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-            drawText(r, t.name.c_str(), tx, y + PAD, FONT_SCALE);
+            drawText(r, t.name.c_str(), tx, y + PAD);
         }
     }
     SDL_RenderSetClipRect(r, nullptr);

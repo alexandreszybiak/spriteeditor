@@ -67,7 +67,7 @@ static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
     SDL_Rect clip{l.title.x + 6, l.title.y, SDL_max(0, l.title.w - 12), l.title.h};
     SDL_RenderSetClipRect(r, &clip);  // long titles get cut off at small zoom
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-    drawText(r, title, l.title.x + 8, l.title.y + (TITLE_H - 7 * FONT_SCALE) / 2, FONT_SCALE);
+    drawText(r, title, l.title.x + 8, l.title.y + (TITLE_H - TEXT_H) / 2);
     SDL_RenderSetClipRect(r, nullptr);
 }
 

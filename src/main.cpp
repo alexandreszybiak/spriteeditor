@@ -51,6 +51,7 @@
 #include "layers_panel.h"
 #include "menu.h"
 #include "save.h"
+#include "text.h"
 #include "tileset.h"
 #include "toolbox.h"
 #include "window_view.h"
@@ -69,6 +70,12 @@ int main(int, char**) {
         SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!renderer) {
         std::fprintf(stderr, "SDL setup failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+    if (!initText(renderer)) {
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
     }
@@ -747,6 +754,7 @@ int main(int, char**) {
     }
 
     for (Tileset& t : tilesets) SDL_DestroyTexture(t.tex);
+    quitText();
     SDL_FreeCursor(noCursor);
     SDL_FreeCursor(grabCursor);
     SDL_FreeCursor(brushCursor);

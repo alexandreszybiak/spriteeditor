@@ -92,15 +92,15 @@ void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
     if (!tileTool)    std::snprintf(label, sizeof label, "ZOOM %dx", zoom);
     else if (pickSrc) std::snprintf(label, sizeof label, "ZOOM %dx  TILE %d", zoom, pickIndex);
     else              std::snprintf(label, sizeof label, "ZOOM %dx  PICK A TILE", zoom);
-    const int pad = 6, margin = 10, textH = 7 * FONT_SCALE;
-    int textW = textWidth(label, FONT_SCALE);
+    const int pad = 6, margin = 10, textH = TEXT_H;
+    int textW = textWidth(label);
     int swatch = textH;
     SDL_Rect bg{Toolbox::W + margin, margin, textW + 3 * pad + swatch, textH + 2 * pad};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
     SDL_RenderFillRect(r, &bg);
     SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
-    drawText(r, label, bg.x + pad, margin + pad, FONT_SCALE);
+    drawText(r, label, bg.x + pad, margin + pad);
 
     SDL_Rect sw{bg.x + 2 * pad + textW, margin + pad, swatch, swatch};
     if (!tileTool) {
@@ -116,11 +116,11 @@ void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
     SDL_RenderDrawRect(r, &sw);
 
     if (status) {
-        SDL_Rect box{bg.x, bg.y + bg.h + pad, textWidth(status, FONT_SCALE) + 2 * pad, bg.h};
+        SDL_Rect box{bg.x, bg.y + bg.h + pad, textWidth(status) + 2 * pad, bg.h};
         SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
         SDL_RenderFillRect(r, &box);
         if (statusError) SDL_SetRenderDrawColor(r, 255, 110, 110, 255);
         else             SDL_SetRenderDrawColor(r, 130, 220, 140, 255);
-        drawText(r, status, box.x + pad, box.y + pad, FONT_SCALE);
+        drawText(r, status, box.x + pad, box.y + pad);
     }
 }

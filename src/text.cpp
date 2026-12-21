@@ -1,47 +1,141 @@
 #include "text.h"
+#include "config.h"
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
 
-// Tiny 5x7 bitmap font: digits, A-Z, 'x' and '-'. Each row's low 5 bits, MSB = left.
-// Lowercase letters without their own glyph are drawn as uppercase.
-struct Glyph { char c; Uint8 rows[7]; };
-static const Glyph FONT[] = {
-    {'0', {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}}, {'1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}},
-    {'2', {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}}, {'3', {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E}},
-    {'4', {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}}, {'5', {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}},
-    {'6', {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}}, {'7', {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}},
-    {'8', {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}}, {'9', {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}},
-    {'A', {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}}, {'B', {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}},
-    {'C', {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}}, {'D', {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}},
-    {'E', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}}, {'F', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}},
-    {'G', {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}}, {'H', {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}},
-    {'I', {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}}, {'J', {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}},
-    {'K', {0x11,0x12,0x14,0x18,0x14,0x12,0x11}}, {'L', {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}},
-    {'M', {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}}, {'N', {0x11,0x11,0x19,0x15,0x13,0x11,0x11}},
-    {'O', {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}}, {'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}},
-    {'Q', {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}}, {'R', {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}},
-    {'S', {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}}, {'T', {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}},
-    {'U', {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}}, {'V', {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}},
-    {'W', {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}}, {'X', {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}},
-    {'Y', {0x11,0x11,0x11,0x0A,0x04,0x04,0x04}}, {'Z', {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}},
-    {'x', {0x00,0x00,0x11,0x0A,0x04,0x0A,0x11}}, {'-', {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}},
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "external/stb_truetype.h"
+#pragma GCC diagnostic pop
+
+namespace {
+
+constexpr int FIRST = 32, LAST = 126, COUNT = LAST - FIRST + 1;  // printable ASCII
+constexpr int ATLAS_W = 256;
+
+struct GlyphInfo {
+    SDL_Rect src;     // in the atlas
+    int xoff, yoff;   // bitmap top-left relative to the pen on the baseline
+    float advance;
 };
 
-static const Glyph* findGlyph(char c) {
-    for (const Glyph& g : FONT) if (g.c == c) return &g;
-    if (c >= 'a' && c <= 'z') return findGlyph((char)(c - 'a' + 'A'));
-    return nullptr;  // space and anything unknown: blank
+SDL_Texture* atlas = nullptr;
+GlyphInfo glyphs[COUNT];
+float kern[COUNT][COUNT];  // extra advance between a pair of characters
+
+bool printable(char c) { return c >= FIRST && c <= LAST; }
+
+// The first of the UI fonts that loads, in Windows' font folder.
+std::vector<unsigned char> loadFontFile() {
+    const char* dir = SDL_getenv("WINDIR");
+    std::string fonts = std::string(dir ? dir : "C:/Windows") + "/Fonts/";
+    for (const char* name : {"segoeui.ttf", "tahoma.ttf", "arial.ttf"}) {
+        size_t size = 0;
+        void* data = SDL_LoadFile((fonts + name).c_str(), &size);
+        if (!data) continue;
+        std::vector<unsigned char> bytes((unsigned char*)data, (unsigned char*)data + size);
+        SDL_free(data);
+        return bytes;
+    }
+    return {};
 }
 
-int textWidth(const char* text, int scale) { return (int)SDL_strlen(text) * 6 * scale - scale; }
+}  // namespace
 
-void drawText(SDL_Renderer* r, const char* text, int x, int y, int scale) {
-    for (; *text; ++text, x += 6 * scale) {
-        const Glyph* g = findGlyph(*text);
-        if (!g) continue;
-        for (int row = 0; row < 7; ++row)
-            for (int col = 0; col < 5; ++col)
-                if (g->rows[row] & (0x10 >> col)) {
-                    SDL_Rect px{x + col * scale, y + row * scale, scale, scale};
-                    SDL_RenderFillRect(r, &px);
-                }
+bool initText(SDL_Renderer* r) {
+    std::vector<unsigned char> file = loadFontFile();
+    stbtt_fontinfo font;
+    if (file.empty() || !stbtt_InitFont(&font, file.data(), stbtt_GetFontOffsetForIndex(file.data(), 0))) {
+        std::fprintf(stderr, "cannot load a UI font from the Windows font folder\n");
+        return false;
+    }
+
+    // Scale the font so its capitals are TEXT_H pixels tall.
+    int hx0, hy0, hx1, hy1;
+    stbtt_GetCodepointBox(&font, 'H', &hx0, &hy0, &hx1, &hy1);
+    const float scale = (float)TEXT_H / (float)hy1;
+
+    // Lay the glyph bitmaps out in rows, then render them into one alpha bitmap.
+    int penX = 1, penY = 1, rowH = 0;
+    for (int i = 0; i < COUNT; ++i) {
+        int x0, y0, x1, y1, adv, lsb;
+        stbtt_GetCodepointBitmapBox(&font, FIRST + i, scale, scale, &x0, &y0, &x1, &y1);
+        stbtt_GetCodepointHMetrics(&font, FIRST + i, &adv, &lsb);
+        int w = x1 - x0, h = y1 - y0;
+        if (penX + w + 1 > ATLAS_W) { penX = 1; penY += rowH + 1; rowH = 0; }
+        glyphs[i] = GlyphInfo{{penX, penY, w, h}, x0, y0, adv * scale};
+        penX += w + 1;
+        rowH = SDL_max(rowH, h);
+        for (int j = 0; j < COUNT; ++j)
+            kern[i][j] = stbtt_GetCodepointKernAdvance(&font, FIRST + i, FIRST + j) * scale;
+    }
+    const int atlasH = penY + rowH + 1;
+    std::vector<unsigned char> alpha((size_t)ATLAS_W * atlasH, 0);
+    for (int i = 0; i < COUNT; ++i) {
+        const SDL_Rect& s = glyphs[i].src;
+        if (s.w > 0 && s.h > 0)
+            stbtt_MakeCodepointBitmap(&font, &alpha[(size_t)s.y * ATLAS_W + s.x], s.w, s.h,
+                                      ATLAS_W, scale, scale, FIRST + i);
+    }
+
+    // White pixels with the coverage as alpha: the draw color tints them.
+    std::vector<Uint32> pixels(alpha.size());
+    SDL_PixelFormat* fmt = SDL_AllocFormat(SDL_PIXELFORMAT_RGBA32);
+    for (size_t i = 0; i < alpha.size(); ++i) pixels[i] = SDL_MapRGBA(fmt, 255, 255, 255, alpha[i]);
+    SDL_FreeFormat(fmt);
+    atlas = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, ATLAS_W, atlasH);
+    if (!atlas) {
+        std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_UpdateTexture(atlas, nullptr, pixels.data(), ATLAS_W * (int)sizeof(Uint32));
+    SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
+    return true;
+}
+
+void quitText() {
+    if (atlas) SDL_DestroyTexture(atlas);
+    atlas = nullptr;
+}
+
+int textWidth(const char* text) {
+    float pen = 0;
+    int prev = -1;
+    for (; *text; ++text) {
+        if (!printable(*text)) continue;
+        int i = *text - FIRST;
+        if (prev >= 0) pen += kern[prev][i];
+        pen += glyphs[i].advance;
+        prev = i;
+    }
+    return (int)std::ceil(pen);
+}
+
+void drawText(SDL_Renderer* r, const char* text, int x, int y) {
+    if (!atlas) return;
+    Uint8 cr, cg, cb, ca;
+    SDL_GetRenderDrawColor(r, &cr, &cg, &cb, &ca);
+    SDL_SetTextureColorMod(atlas, cr, cg, cb);
+    SDL_SetTextureAlphaMod(atlas, ca);
+    const int baseline = y + TEXT_H;
+    float pen = (float)x;
+    int prev = -1;
+    for (; *text; ++text) {
+        if (!printable(*text)) continue;
+        int i = *text - FIRST;
+        if (prev >= 0) pen += kern[prev][i];
+        const GlyphInfo& g = glyphs[i];
+        if (g.src.w > 0) {
+            SDL_Rect dst{(int)std::lround(pen) + g.xoff, baseline + g.yoff, g.src.w, g.src.h};
+            SDL_RenderCopy(r, atlas, &g.src, &dst);
+        }
+        pen += g.advance;
+        prev = i;
     }
 }

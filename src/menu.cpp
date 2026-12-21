@@ -3,7 +3,7 @@
 
 int ContextMenu::width() const {
     int w = 0;
-    for (const char* s : ITEMS) w = SDL_max(w, textWidth(s, FONT_SCALE));
+    for (const char* s : ITEMS) w = SDL_max(w, textWidth(s));
     return w + 2 * PAD + 40;
 }
 
@@ -36,7 +36,7 @@ void ContextMenu::draw(SDL_Renderer* r) const {
             SDL_RenderFillRect(r, &hl);
         }
         SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
-        drawText(r, ITEMS[i], x + PAD, y + i * ITEM_H + PAD, FONT_SCALE);
+        drawText(r, ITEMS[i], x + PAD, y + i * ITEM_H + PAD);
     }
     SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
     SDL_RenderDrawRect(r, &box);

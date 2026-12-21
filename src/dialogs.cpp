@@ -21,7 +21,7 @@ static void drawDialogFrame(SDL_Renderer* r, int sw, int sh, const SDL_Rect& box
     SDL_SetRenderDrawColor(r, FRAME_COLOR.r, FRAME_COLOR.g, FRAME_COLOR.b, 255);
     SDL_RenderFillRect(r, &title);
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-    drawText(r, caption, title.x + 8, title.y + (TITLE_H - 7 * FONT_SCALE) / 2, FONT_SCALE);
+    drawText(r, caption, title.x + 8, title.y + (TITLE_H - TEXT_H) / 2);
 }
 
 // Dialog button. `primary` is the blue default action; a disabled button is greyed out.
@@ -33,8 +33,8 @@ static void drawButton(SDL_Renderer* r, const SDL_Rect& rc, const char* label,
     SDL_RenderFillRect(r, &rc);
     if (enabled) SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
     else         SDL_SetRenderDrawColor(r, 130, 130, 138, 255);
-    drawText(r, label, rc.x + (rc.w - textWidth(label, FONT_SCALE)) / 2,
-             rc.y + (rc.h - 7 * FONT_SCALE) / 2, FONT_SCALE);
+    drawText(r, label, rc.x + (rc.w - textWidth(label)) / 2,
+             rc.y + (rc.h - TEXT_H) / 2);
 }
 
 // Number fields. `text` holds at most `maxDigits` digits; while `replace` is set its text is
@@ -58,24 +58,24 @@ static void eraseDigit(char* text, bool& replace) {
 // A number field with its label on the left (at `labelX`) and its unit on the right.
 static void drawField(SDL_Renderer* r, const SDL_Rect& f, int labelX, const char* label,
                       const char* unit, const char* text, bool focused, bool replace) {
-    const int textH = 7 * FONT_SCALE, charW = 6 * FONT_SCALE;
+    const int textH = TEXT_H, textW = textWidth(text);
     int ty = f.y + (f.h - textH) / 2;
     SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
-    drawText(r, label, labelX, ty, FONT_SCALE);
-    drawText(r, unit, f.x + f.w + 10, ty, FONT_SCALE);
+    drawText(r, label, labelX, ty);
+    drawText(r, unit, f.x + f.w + 10, ty);
 
     SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
     SDL_RenderFillRect(r, &f);
     int len = (int)SDL_strlen(text);
     if (focused && replace && len > 0) {  // selection highlight
-        SDL_Rect sel{f.x + 6, ty - 3, len * charW + 2, textH + 6};
+        SDL_Rect sel{f.x + 6, ty - 3, textW + 4, textH + 6};
         SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
         SDL_RenderFillRect(r, &sel);
     }
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-    drawText(r, text, f.x + 8, ty, FONT_SCALE);
+    drawText(r, text, f.x + 8, ty);
     if (focused && !replace && (SDL_GetTicks() / 500) % 2 == 0) {  // blinking caret
-        SDL_Rect caret{f.x + 8 + len * charW, ty - 2, 2, textH + 4};
+        SDL_Rect caret{f.x + 8 + textW + (len > 0 ? 1 : 0), ty - 2, 2, textH + 4};
         SDL_RenderFillRect(r, &caret);
     }
     SDL_Color b = focused ? FRAME_COLOR_ACTIVE : SDL_Color{90, 90, 100, 255};
@@ -91,7 +91,7 @@ static void drawField(SDL_Renderer* r, const SDL_Rect& f, int labelX, const char
 static void drawInfo(SDL_Renderer* r, const SDL_Rect& info, const char* msg, bool ok) {
     if (ok) SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
     else    SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
-    drawText(r, msg, info.x, info.y + (info.h - 7 * FONT_SCALE) / 2, FONT_SCALE);
+    drawText(r, msg, info.x, info.y + (info.h - TEXT_H) / 2);
 }
 
 // ---- NewTilesetDialog ----
@@ -346,11 +346,11 @@ NewTileMapDialog::Action NewTileMapDialog::onClick(int sx, int sy, int sw, int s
 
 void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     const Layout l = layout(sw, sh);
-    const int textH = 7 * FONT_SCALE;
+    const int textH = TEXT_H;
     drawDialogFrame(r, sw, sh, l.box, l.title, viewer ? "New AnimationViewer" : "New TileMap");
 
     SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
-    drawText(r, "Tileset to use", l.label.x, l.label.y + (LABEL_H - 8 - textH) / 2, FONT_SCALE);
+    drawText(r, "Tileset to use", l.label.x, l.label.y + (LABEL_H - 8 - textH) / 2);
 
     SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
     SDL_RenderFillRect(r, &l.list);
@@ -358,8 +358,8 @@ void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     if (n == 0) {
         const char* msg = "No tilesets - add one first";
         SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
-        drawText(r, msg, l.list.x + (l.list.w - textWidth(msg, FONT_SCALE)) / 2,
-                 l.list.y + (l.list.h - textH) / 2, FONT_SCALE);
+        drawText(r, msg, l.list.x + (l.list.w - textWidth(msg)) / 2,
+                 l.list.y + (l.list.h - textH) / 2);
     }
     const bool scrollbar = n > VISIBLE;
     const int rowW = l.list.w - (scrollbar ? SCROLLBAR_W + 2 : 0);
@@ -375,10 +375,10 @@ void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
         std::snprintf(info, sizeof info, "%dpx  %dx%d", e.tile, e.cols, e.rows);
         int ty = row.y + (ROW_H - textH) / 2;
         SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-        drawText(r, e.name.c_str(), row.x + 8, ty, FONT_SCALE);
+        drawText(r, e.name.c_str(), row.x + 8, ty);
         if (i == selected) SDL_SetRenderDrawColor(r, 215, 225, 245, 255);
         else               SDL_SetRenderDrawColor(r, 150, 150, 160, 255);
-        drawText(r, info, row.x + row.w - 8 - textWidth(info, FONT_SCALE), ty, FONT_SCALE);
+        drawText(r, info, row.x + row.w - 8 - textWidth(info), ty);
     }
     if (scrollbar) {
         SDL_Rect thumb{l.list.x + l.list.w - SCROLLBAR_W - 1, l.list.y + l.list.h * scroll / n,
@@ -454,12 +454,12 @@ DeleteDialog::Action DeleteDialog::onClick(int sx, int sy, int sw, int sh) {
 
 void DeleteDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     const Layout l = layout(sw, sh);
-    const int textH = 7 * FONT_SCALE;
+    const int textH = TEXT_H;
     drawDialogFrame(r, sw, sh, l.box, l.title, map ? "Delete TileMap" : "Delete Tileset");
 
     std::string first = "Delete " + name;
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-    drawText(r, first.c_str(), l.line[0].x, l.line[0].y + (LINE_H - textH) / 2, FONT_SCALE);
+    drawText(r, first.c_str(), l.line[0].x, l.line[0].y + (LINE_H - textH) / 2);
 
     // The windows that go with a tileset, in red when there are any.
     char also[64];
@@ -476,7 +476,7 @@ void DeleteDialog::draw(SDL_Renderer* r, int sw, int sh) const {
                       maps, maps > 1 ? "s" : "", viewers, viewers > 1 ? "s" : "");
     if (maps || viewers) SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
     else                 SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
-    drawText(r, also, l.line[1].x, l.line[1].y + (LINE_H - textH) / 2, FONT_SCALE);
+    drawText(r, also, l.line[1].x, l.line[1].y + (LINE_H - textH) / 2);
 
     drawButton(r, l.button[CONFIRM], "Delete", true, true, hover == CONFIRM);
     drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
@@ -525,15 +525,15 @@ QuitDialog::Action QuitDialog::onClick(int sx, int sy, int sw, int sh) {
 
 void QuitDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     const Layout l = layout(sw, sh);
-    const int textH = 7 * FONT_SCALE;
+    const int textH = TEXT_H;
     drawDialogFrame(r, sw, sh, l.box, l.title, "Quit");
 
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
     drawText(r, "Save changes before quitting", l.line[0].x,
-             l.line[0].y + (LINE_H - textH) / 2, FONT_SCALE);
+             l.line[0].y + (LINE_H - textH) / 2);
     SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
     drawText(r, "Unsaved changes are lost otherwise", l.line[1].x,
-             l.line[1].y + (LINE_H - textH) / 2, FONT_SCALE);
+             l.line[1].y + (LINE_H - textH) / 2);
 
     drawButton(r, l.button[SAVE], "Save", true, true, hover == SAVE);
     drawButton(r, l.button[DISCARD], "Discard", false, true, hover == DISCARD);

@@ -4,7 +4,7 @@
 #include "config.h"
 
 struct ContextMenu {
-    static constexpr int PAD = 8, ITEM_H = 7 * FONT_SCALE + 2 * PAD;
+    static constexpr int PAD = 8, ITEM_H = TEXT_H + 2 * PAD;
     static constexpr const char* ITEMS[] = {"Add Tileset", "Add TileMap", "Add AnimationViewer"};
     static constexpr int COUNT = (int)(sizeof ITEMS / sizeof ITEMS[0]);
 
