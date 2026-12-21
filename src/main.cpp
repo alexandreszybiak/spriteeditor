@@ -8,7 +8,8 @@
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel) and its
 //            width and height in cells (type digits; Tab / click: next field)
 //            right-click > Add AnimationViewer, which asks for a tileset the same way; the viewer
-//            (red frame) is one tile of that tileset in size
+//            (red frame) is one tile of that tileset in size. While selected, it shows a button
+//            bar under its frame, in the frame's color: + (does nothing yet)
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
 //   View:    G hides or shows the grids (world and tile), window frames and the
 //            selection outline, to see the pixels alone
@@ -207,6 +208,22 @@ int main(int, char**) {
         paintTarget = -1;
         dragTarget = -1;
         quitDialog.show();
+    };
+
+    // The selected AnimationViewer's button bar: true and its window's layout in `l` when shown
+    // (hidden with the frames by G).
+    auto viewerBar = [&](TilesetLayout& l) {
+        int i = findWindow(tilesets, selection);
+        if (!showChrome || i < 0 || tilesets[i].kind != Tileset::Kind::AnimationViewer) return false;
+        l = layoutOf(cam, tilesets[i]);
+        return true;
+    };
+    auto overViewerBar = [&](int sx, int sy) {
+        TilesetLayout l;
+        SDL_Point p{sx, sy};
+        if (!viewerBar(l)) return false;
+        SDL_Rect b = ViewerBar::bar(l);
+        return (bool)SDL_PointInRect(&p, &b);
     };
 
     // Switching tools ends the current stroke, so it never continues with another tool.
@@ -429,6 +446,7 @@ int main(int, char**) {
                         selection = WindowRef{tilesets[i].kind, tilesets[i].id};
                     break;
                 }
+                if (overViewerBar(mx, my)) break;  // and the viewer's button bar (+ does nothing yet)
 
                 if (e.button.button == SDL_BUTTON_MIDDLE ||
                     (e.button.button == SDL_BUTTON_LEFT && spaceHeld)) {
@@ -627,7 +645,8 @@ int main(int, char**) {
         worldPixel(mx, my, hoverPx, hoverPy);
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && paintTarget < 0;
-        bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w);  // side panels
+        bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
+                      overViewerBar(mx, my);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         const bool tileTool = tool == Tool::TileEdit;
         const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser;
@@ -729,6 +748,10 @@ int main(int, char**) {
                 outlineWindow(selectHover, SDL_Color{255, 255, 255, 160}, 1);
             if (selIndex >= 0) outlineWindow(selIndex, SELECT_COLOR, 2);
         }
+        TilesetLayout barLayout;
+        if (viewerBar(barLayout))
+            ViewerBar::draw(renderer, barLayout,
+                            idle ? ViewerBar::buttonAt(barLayout, mx, my) : -1);
 
         if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);

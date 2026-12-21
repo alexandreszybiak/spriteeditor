@@ -116,3 +116,57 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
         SDL_RenderDrawLine(r, dst.x, sy, dst.x + dst.w - 1, sy);
     }
 }
+
+namespace ViewerBar {
+
+SDL_Rect bar(const TilesetLayout& l) {
+    int bw = SDL_max(l.frame.w, PAD + COUNT * (BTN + PAD));
+    return SDL_Rect{l.frame.x, l.frame.y + l.frame.h, bw, BTN + 2 * PAD};
+}
+
+SDL_Rect button(const TilesetLayout& l, int i) {
+    SDL_Rect b = bar(l);
+    return SDL_Rect{b.x + PAD + i * (BTN + PAD), b.y + PAD, BTN, BTN};
+}
+
+int buttonAt(const TilesetLayout& l, int sx, int sy) {
+    SDL_Point p{sx, sy};
+    for (int i = 0; i < COUNT; ++i) {
+        SDL_Rect b = button(l, i);
+        if (SDL_PointInRect(&p, &b)) return i;
+    }
+    return -1;
+}
+
+void draw(SDL_Renderer* r, const TilesetLayout& l, int hover) {
+    SDL_Rect b = bar(l);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 80);  // drop shadow, like the window frame's
+    const int so = 4;
+    SDL_Rect shadows[2] = {
+        {b.x + b.w, b.y + so, so, b.h},
+        {b.x + so, b.y + b.h, b.w - so, so},
+    };
+    SDL_RenderFillRects(r, shadows, 2);
+    SDL_SetRenderDrawColor(r, ANIM_FRAME_COLOR.r, ANIM_FRAME_COLOR.g, ANIM_FRAME_COLOR.b, 255);
+    SDL_RenderFillRect(r, &b);
+
+    for (int i = 0; i < COUNT; ++i) {
+        SDL_Rect btn = button(l, i);
+        if (i == hover) {
+            SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
+            SDL_RenderFillRect(r, &btn);
+        }
+        // "+" drawn as two bars, so it stays centered whatever the font.
+        const int arm = 6, thick = 2;
+        int cx = btn.x + btn.w / 2, cy = btn.y + btn.h / 2;
+        SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+        SDL_Rect plus[2] = {
+            {cx - arm, cy - thick / 2, 2 * arm, thick},
+            {cx - thick / 2, cy - arm, thick, 2 * arm},
+        };
+        SDL_RenderFillRects(r, plus, 2);
+    }
+}
+
+}  // namespace ViewerBar
