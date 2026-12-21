@@ -91,9 +91,11 @@ bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, 
 // so they get uploaded. False (and logged) if SDL fails.
 bool createTexture(SDL_Renderer* r, Tileset& t);
 
-// Add an empty tilemap window using tileset `tilesetId`, whose tiles are `tile` px, top-left at
-// world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
-void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile);
+// Add an empty tilemap window of `cols` x `rows` cells using tileset `tilesetId`, whose tiles are
+// `tile` px, top-left at world (wx, wy). It has no pixels or textures of its own: it draws from
+// the tileset's texture.
+void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile,
+                   int cols, int rows);
 
 // Add an animation viewer using tileset `tilesetId`, whose tiles are `tile` px, top-left at world
 // (wx, wy): one tile in size. Like a tilemap, it has no pixels or texture of its own.

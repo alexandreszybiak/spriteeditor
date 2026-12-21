@@ -5,7 +5,8 @@
 //   Menu:    right-click (without dragging) > Add Tileset, which asks for the tile size and the
 //            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
-//            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
+//            (Up/Down or click: select, double-click / Enter: create, Esc: cancel) and its
+//            width and height in cells (type digits; Tab / click: next field)
 //            right-click > Add AnimationViewer, which asks for a tileset the same way; the viewer
 //            (red frame) is one tile of that tileset in size
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
@@ -221,7 +222,8 @@ int main(int, char**) {
                 Action act = Action::None;
                 bool consumed = true;
                 switch (e.type) {
-                case SDL_KEYDOWN:     act = mapDialog.onKey(e.key.keysym.sym); break;
+                case SDL_KEYDOWN:     act = mapDialog.onKey(e.key.keysym.sym, e.key.keysym.mod); break;
+                case SDL_TEXTINPUT:   mapDialog.onText(e.text.text); break;
                 case SDL_MOUSEMOTION: mapDialog.hover = mapDialog.buttonAt(e.motion.x, e.motion.y, w, h); break;
                 case SDL_MOUSEWHEEL:
                     mapDialog.scrollBy(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? e.wheel.y : -e.wheel.y);
@@ -238,7 +240,8 @@ int main(int, char**) {
                         createAnimationViewer(tilesets, nextViewerId++, mapDialog.wx, mapDialog.wy,
                                               ts.id, ts.tile);
                     else
-                        createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy, ts.id, ts.tile);
+                        createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy, ts.id,
+                                      ts.tile, mapDialog.value(0), mapDialog.value(1));
                     mapDialog.close();
                 } else if (act == Action::Cancel) {
                     mapDialog.close();

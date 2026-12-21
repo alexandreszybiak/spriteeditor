@@ -37,6 +37,63 @@ static void drawButton(SDL_Renderer* r, const SDL_Rect& rc, const char* label,
              rc.y + (rc.h - 7 * FONT_SCALE) / 2, FONT_SCALE);
 }
 
+// Number fields. `text` holds at most `maxDigits` digits; while `replace` is set its text is
+// selected, so the next digit typed (or Backspace) replaces it.
+static void typeDigits(char* text, int maxDigits, bool& replace, const char* s) {
+    for (; *s; ++s) {
+        if (*s < '0' || *s > '9') continue;
+        if (replace) { text[0] = '\0'; replace = false; }
+        int len = (int)SDL_strlen(text);
+        if (len < maxDigits) { text[len] = *s; text[len + 1] = '\0'; }
+    }
+}
+
+static void eraseDigit(char* text, bool& replace) {
+    size_t len = SDL_strlen(text);
+    if (replace) text[0] = '\0';
+    else if (len > 0) text[len - 1] = '\0';
+    replace = false;
+}
+
+// A number field with its label on the left (at `labelX`) and its unit on the right.
+static void drawField(SDL_Renderer* r, const SDL_Rect& f, int labelX, const char* label,
+                      const char* unit, const char* text, bool focused, bool replace) {
+    const int textH = 7 * FONT_SCALE, charW = 6 * FONT_SCALE;
+    int ty = f.y + (f.h - textH) / 2;
+    SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
+    drawText(r, label, labelX, ty, FONT_SCALE);
+    drawText(r, unit, f.x + f.w + 10, ty, FONT_SCALE);
+
+    SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
+    SDL_RenderFillRect(r, &f);
+    int len = (int)SDL_strlen(text);
+    if (focused && replace && len > 0) {  // selection highlight
+        SDL_Rect sel{f.x + 6, ty - 3, len * charW + 2, textH + 6};
+        SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+        SDL_RenderFillRect(r, &sel);
+    }
+    SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    drawText(r, text, f.x + 8, ty, FONT_SCALE);
+    if (focused && !replace && (SDL_GetTicks() / 500) % 2 == 0) {  // blinking caret
+        SDL_Rect caret{f.x + 8 + len * charW, ty - 2, 2, textH + 4};
+        SDL_RenderFillRect(r, &caret);
+    }
+    SDL_Color b = focused ? FRAME_COLOR_ACTIVE : SDL_Color{90, 90, 100, 255};
+    SDL_SetRenderDrawColor(r, b.r, b.g, b.b, 255);
+    SDL_RenderDrawRect(r, &f);
+    if (focused) {  // 2px border on the focused field
+        SDL_Rect inner{f.x + 1, f.y + 1, f.w - 2, f.h - 2};
+        SDL_RenderDrawRect(r, &inner);
+    }
+}
+
+// The line under the fields: the resulting size, or what is wrong in red.
+static void drawInfo(SDL_Renderer* r, const SDL_Rect& info, const char* msg, bool ok) {
+    if (ok) SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
+    else    SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
+    drawText(r, msg, info.x, info.y + (info.h - 7 * FONT_SCALE) / 2, FONT_SCALE);
+}
+
 // ---- NewTilesetDialog ----
 
 NewTilesetDialog::Layout NewTilesetDialog::layout(int sw, int sh) {
@@ -82,12 +139,7 @@ bool NewTilesetDialog::check(char* msg, size_t n) const {
 }
 
 void NewTilesetDialog::onText(const char* s) {
-    for (; *s; ++s) {
-        if (*s < '0' || *s > '9') continue;
-        if (replace) { text[focus][0] = '\0'; replace = false; }
-        size_t len = SDL_strlen(text[focus]);
-        if (len < MAX_DIGITS) { text[focus][len] = *s; text[focus][len + 1] = '\0'; }
-    }
+    typeDigits(text[focus], MAX_DIGITS, replace, s);
 }
 
 NewTilesetDialog::Action NewTilesetDialog::onKey(SDL_Keycode key, Uint16 mod) {
@@ -95,13 +147,7 @@ NewTilesetDialog::Action NewTilesetDialog::onKey(SDL_Keycode key, Uint16 mod) {
     case SDLK_ESCAPE: return Action::Cancel;
     case SDLK_RETURN: case SDLK_KP_ENTER: return valid() ? Action::Create : Action::None;
     case SDLK_TAB:    focusField(focus + ((mod & KMOD_SHIFT) ? -1 : 1)); break;
-    case SDLK_BACKSPACE: {
-        size_t len = SDL_strlen(text[focus]);
-        if (replace) text[focus][0] = '\0';
-        else if (len > 0) text[focus][len - 1] = '\0';
-        replace = false;
-        break;
-    }
+    case SDLK_BACKSPACE: eraseDigit(text[focus], replace); break;
     case SDLK_UP: case SDLK_DOWN: {
         int v = SDL_clamp(value(focus) + (key == SDLK_UP ? 1 : -1), 1, MAX_VAL[focus]);
         std::snprintf(text[focus], sizeof text[focus], "%d", v);
@@ -138,46 +184,14 @@ NewTilesetDialog::Action NewTilesetDialog::onClick(int sx, int sy, int sw, int s
 
 void NewTilesetDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     const Layout l = layout(sw, sh);
-    const int textH = 7 * FONT_SCALE, charW = 6 * FONT_SCALE;
     drawDialogFrame(r, sw, sh, l.box, l.title, "New Tileset");
 
-    bool caretOn = (SDL_GetTicks() / 500) % 2 == 0;
-    for (int i = 0; i < FIELDS; ++i) {
-        const SDL_Rect& f = l.field[i];
-        int ty = f.y + (f.h - textH) / 2;
-        SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
-        drawText(r, LABELS[i], l.box.x + PAD, ty, FONT_SCALE);
-        drawText(r, UNITS[i], f.x + f.w + 10, ty, FONT_SCALE);
-
-        SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
-        SDL_RenderFillRect(r, &f);
-        bool focused = i == focus;
-        int len = (int)SDL_strlen(text[i]);
-        if (focused && replace && len > 0) {  // selection highlight
-            SDL_Rect sel{f.x + 6, ty - 3, len * charW + 2, textH + 6};
-            SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
-            SDL_RenderFillRect(r, &sel);
-        }
-        SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-        drawText(r, text[i], f.x + 8, ty, FONT_SCALE);
-        if (focused && !replace && caretOn) {
-            SDL_Rect caret{f.x + 8 + len * charW, ty - 2, 2, textH + 4};
-            SDL_RenderFillRect(r, &caret);
-        }
-        SDL_Color b = focused ? FRAME_COLOR_ACTIVE : SDL_Color{90, 90, 100, 255};
-        SDL_SetRenderDrawColor(r, b.r, b.g, b.b, 255);
-        SDL_RenderDrawRect(r, &f);
-        if (focused) {  // 2px border on the focused field
-            SDL_Rect inner{f.x + 1, f.y + 1, f.w - 2, f.h - 2};
-            SDL_RenderDrawRect(r, &inner);
-        }
-    }
+    for (int i = 0; i < FIELDS; ++i)
+        drawField(r, l.field[i], l.box.x + PAD, LABELS[i], UNITS[i], text[i], i == focus, replace);
 
     char msg[64];
     bool ok = check(msg, sizeof msg);
-    if (ok) SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
-    else    SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
-    drawText(r, msg, l.info.x, l.info.y + (l.info.h - textH) / 2, FONT_SCALE);
+    drawInfo(r, l.info, msg, ok);
 
     drawButton(r, l.button[CREATE], "Create", true, ok, hover == CREATE);
     drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
@@ -185,13 +199,18 @@ void NewTilesetDialog::draw(SDL_Renderer* r, int sw, int sh) const {
 
 // ---- NewTileMapDialog ----
 
-NewTileMapDialog::Layout NewTileMapDialog::layout(int sw, int sh) {
-    const int h = TITLE_H + PAD + LABEL_H + VISIBLE * ROW_H + PAD + BTN_H + PAD;
+NewTileMapDialog::Layout NewTileMapDialog::layout(int sw, int sh) const {
+    const int sizeH = viewer ? 0 : PAD + FIELDS * FIELD_ROW + INFO_H;  // the size fields
+    const int h = TITLE_H + PAD + LABEL_H + VISIBLE * ROW_H + sizeH + PAD + BTN_H + PAD;
     Layout l;
     l.box   = {(sw - W) / 2, (sh - h) / 2, W, h};
     l.title = {l.box.x, l.box.y, W, TITLE_H};
     l.label = {l.box.x + PAD, l.box.y + TITLE_H + PAD, W - 2 * PAD, LABEL_H};
     l.list  = {l.label.x, l.label.y + LABEL_H, W - 2 * PAD, VISIBLE * ROW_H};
+    int y = l.list.y + l.list.h + PAD;
+    for (int i = 0; i < FIELDS; ++i)
+        l.field[i] = {l.box.x + PAD + LABEL_W, y + i * FIELD_ROW, FIELD_W, FIELD_H};
+    l.info = {l.box.x + PAD, y + FIELDS * FIELD_ROW, W - 2 * PAD, INFO_H};
     int by = l.box.y + h - PAD - BTN_H;
     l.button[CANCEL] = {l.box.x + W - PAD - BTN_W, by, BTN_W, BTN_H};
     l.button[CREATE] = {l.button[CANCEL].x - 10 - BTN_W, by, BTN_W, BTN_H};
@@ -215,6 +234,33 @@ void NewTileMapDialog::show(int worldX, int worldY, const std::vector<Tileset>& 
         if (entries[i].id == lastId) selected = i;
     scroll = 0;
     reveal();
+    if (!viewer) {  // the size fields take typed digits
+        focusField(0);
+        SDL_StartTextInput();
+    }
+}
+
+void NewTileMapDialog::close() {
+    open = false;
+    SDL_StopTextInput();
+}
+
+bool NewTileMapDialog::check(char* msg, size_t n) const {
+    msg[0] = '\0';
+    if (selected < 0) return false;  // the list says why
+    if (viewer) return true;
+    for (int i = 0; i < FIELDS; ++i)
+        if (value(i) < 1 || value(i) > MAX_TILES) {
+            std::snprintf(msg, n, "%s must be 1-%d", LABELS[i], MAX_TILES);
+            return false;
+        }
+    int tile = entries[selected].tile;
+    std::snprintf(msg, n, "Result %d x %d px", value(0) * tile, value(1) * tile);
+    return true;
+}
+
+void NewTileMapDialog::onText(const char* s) {
+    if (!viewer) typeDigits(text[focus], MAX_DIGITS, replace, s);
 }
 
 void NewTileMapDialog::reveal() {
@@ -234,15 +280,21 @@ void NewTileMapDialog::scrollBy(int rows) {
 }
 
 NewTileMapDialog::Action NewTileMapDialog::confirm() {
-    if (selected < 0) return Action::None;
+    if (!valid()) return Action::None;
     lastId = entries[selected].id;
     return Action::Create;
 }
 
-NewTileMapDialog::Action NewTileMapDialog::onKey(SDL_Keycode key) {
+NewTileMapDialog::Action NewTileMapDialog::onKey(SDL_Keycode key, Uint16 mod) {
     switch (key) {
     case SDLK_ESCAPE:   return Action::Cancel;
     case SDLK_RETURN: case SDLK_KP_ENTER: return confirm();
+    case SDLK_TAB:
+        if (!viewer) focusField(focus + ((mod & KMOD_SHIFT) ? -1 : 1));
+        break;
+    case SDLK_BACKSPACE:
+        if (!viewer) eraseDigit(text[focus], replace);
+        break;
     case SDLK_UP:       select(selected - 1); break;
     case SDLK_DOWN:     select(selected + 1); break;
     case SDLK_PAGEUP:   select(selected - VISIBLE); break;
@@ -275,6 +327,15 @@ NewTileMapDialog::Action NewTileMapDialog::onClick(int sx, int sy, int sw, int s
     if (row >= 0) {
         select(row);
         return clicks >= 2 ? confirm() : Action::None;
+    }
+    if (!viewer) {
+        Layout l = layout(sw, sh);
+        SDL_Point p{sx, sy};
+        for (int i = 0; i < FIELDS; ++i) {
+            // The label and unit next to a field are clickable too.
+            SDL_Rect fieldRow{l.box.x, l.field[i].y, l.box.w, l.field[i].h};
+            if (SDL_PointInRect(&p, &fieldRow)) { focusField(i); return Action::None; }
+        }
     }
     switch (buttonAt(sx, sy, sw, sh)) {
     case CREATE: return confirm();
@@ -328,6 +389,14 @@ void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     SDL_SetRenderDrawColor(r, 90, 90, 100, 255);
     SDL_RenderDrawRect(r, &l.list);
 
-    drawButton(r, l.button[CREATE], "Create", true, selected >= 0, hover == CREATE);
+    char msg[64];
+    bool ok = check(msg, sizeof msg);
+    if (!viewer) {
+        for (int i = 0; i < FIELDS; ++i)
+            drawField(r, l.field[i], l.box.x + PAD, LABELS[i], "cells", text[i], i == focus, replace);
+        drawInfo(r, l.info, msg, ok);
+    }
+
+    drawButton(r, l.button[CREATE], "Create", true, ok, hover == CREATE);
     drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
 }

@@ -88,14 +88,16 @@ bool createTexture(SDL_Renderer* r, Tileset& t) {
     return true;
 }
 
-void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile) {
+void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile,
+                   int cols, int rows) {
     Tileset t;
     t.kind = Tileset::Kind::TileMap;
     t.id = id;
     t.name = "TileMap " + std::to_string(id);
     t.tilesetId = tilesetId;
     t.x = wx; t.y = wy; t.tile = tile;
-    t.w = t.h = tile * TILEMAP_TILES;
+    t.w = tile * cols;
+    t.h = tile * rows;
     t.dirty = false;
     t.tiles.assign((size_t)t.tileCount(), Tileset::EMPTY_TILE);
     sets.push_back(std::move(t));

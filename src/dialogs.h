@@ -49,14 +49,19 @@ struct NewTilesetDialog {
     void draw(SDL_Renderer* r, int sw, int sh) const;
 };
 
-// Modal "New TileMap" dialog: pick the existing tileset whose tiles the new tilemap will use.
-// Also serves as "New AnimationViewer", which asks for the tileset the same way.
+// Modal "New TileMap" dialog: pick the existing tileset whose tiles the new tilemap will use, and
+// the tilemap's width and height in cells.
+// Also serves as "New AnimationViewer", which asks for the tileset only (a viewer is one tile).
 struct NewTileMapDialog {
     enum class Action { None, Create, Cancel };
     enum Button { NO_BUTTON = -1, CREATE = 0, CANCEL = 1 };
     struct Entry { int id, tile, cols, rows; std::string name; };
+    static constexpr int FIELDS = 2;  // 0: width (cells), 1: height (cells); TileMap only
+    static constexpr const char* LABELS[FIELDS] = {"Width", "Height"};
+    static constexpr int MAX_DIGITS = 3;
     // Layout, in screen pixels.
     static constexpr int W = 400, PAD = 16, LABEL_H = 28, ROW_H = 30, VISIBLE = 8, SCROLLBAR_W = 6;
+    static constexpr int FIELD_ROW = 40, LABEL_W = 154, FIELD_W = 88, FIELD_H = 30, INFO_H = 24;
     static constexpr int BTN_W = 104, BTN_H = 32;
 
     bool open = false;
@@ -67,21 +72,32 @@ struct NewTileMapDialog {
     int scroll = 0;              // first visible entry
     int lastId = 0;              // tileset picked last time: preselected on the next opening
     int hover = NO_BUTTON;
+    // TileMap size fields: typed digits go to the focused one (Tab switches).
+    char text[FIELDS][MAX_DIGITS + 1] = {"16", "16"};  // kept between openings
+    int focus = 0;
+    bool replace = true;  // focused text is selected: the next digit typed replaces it
 
-    struct Layout { SDL_Rect box, title, label, list, button[2]; };
-    static Layout layout(int sw, int sh);
+    struct Layout { SDL_Rect box, title, label, list, field[FIELDS], info, button[2]; };
+    Layout layout(int sw, int sh) const;  // the size fields and info line only for a TileMap
 
     // `forViewer`: the tileset is for a new AnimationViewer rather than a new TileMap.
     void show(int worldX, int worldY, const std::vector<Tileset>& sets, bool forViewer);
-    void close() { open = false; }
+    void close();
 
     const Entry& chosen() const { return entries[selected]; }  // valid after Action::Create
+    int value(int i) const { return SDL_atoi(text[i]); }       // TileMap width / height in cells
+
+    // Writes the resulting size, or what is wrong, into `msg`; returns whether it can be created.
+    bool check(char* msg, size_t n) const;
+    bool valid() const { char msg[64]; return check(msg, sizeof msg); }
 
     void reveal();  // scroll so the selected entry is visible
     void select(int i);
     void scrollBy(int rows);
+    void focusField(int i) { focus = (i + FIELDS) % FIELDS; replace = true; }
     Action confirm();
-    Action onKey(SDL_Keycode key);
+    void onText(const char* s);
+    Action onKey(SDL_Keycode key, Uint16 mod);
     int rowAt(int sx, int sy, int sw, int sh) const;
     int buttonAt(int sx, int sy, int sw, int sh) const;
     // `clicks` is SDL's click count: a double-click on an entry creates the tilemap.
