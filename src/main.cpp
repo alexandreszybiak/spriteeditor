@@ -17,8 +17,9 @@
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
 //            F2 renames the current selection in its row (Enter / click elsewhere: save,
 //            Esc: cancel; letters, digits, space and '-').
-//            Delete removes the current selection. A tileset asks first (Enter / Delete: delete,
-//            Esc: cancel) and takes with it every tilemap and animation viewer that uses it
+//            Delete removes the current selection. A tileset or tilemap asks first (Enter /
+//            Delete: delete, Esc: cancel); a tileset takes with it every tilemap and animation
+//            viewer that uses it
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
@@ -30,7 +31,10 @@
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
 //            name, position, order) to
 //            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
-//   Home:   reset view        F11: toggle fullscreen        Esc: close menu / quit
+//   Quit:    Esc (closes the menu first) or closing the window. With unsaved changes (to the
+//            windows; the view does not count) a dialog asks first: Save (Enter) saves then
+//            quits, Discard quits without saving, Cancel (Esc) goes back to editing
+//   Home:   reset view        F11: toggle fullscreen
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <algorithm>
@@ -104,11 +108,14 @@ int main(int, char**) {
         statusError = error;
         statusUntil = SDL_GetTicks() + 2000;
     };
+    // The windows as last loaded or saved: quitting asks first when they differ from it.
+    std::vector<unsigned char> savedSnapshot = projectSnapshot(tilesets);
     ContextMenu menu;
     LayersPanel layers;
     NewTilesetDialog dialog;
     NewTileMapDialog mapDialog;
-    DeleteTilesetDialog delDialog;
+    DeleteDialog delDialog;
+    QuitDialog quitDialog;
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
@@ -174,6 +181,26 @@ int main(int, char**) {
         layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
     };
 
+    // Ctrl+S, and Save in the quit dialog: write the save file and say how it went in the HUD.
+    auto saveNow = [&] {
+        SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
+        bool ok = saveProject(saveFile, tilesets, view);
+        if (ok) savedSnapshot = projectSnapshot(tilesets);
+        flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
+        return ok;
+    };
+
+    // Esc or closing the window: quit at once if everything is saved, else ask first.
+    auto requestQuit = [&] {
+        if (layers.renaming) layers.endRename(tilesets, true);  // keep a name being typed
+        if (projectSnapshot(tilesets) == savedSnapshot) { running = false; return; }
+        dialog.close(); mapDialog.close(); delDialog.close();  // one dialog at a time
+        menu.open = false;
+        paintTarget = -1;
+        dragTarget = -1;
+        quitDialog.show();
+    };
+
     // Switching tools ends the current stroke, so it never continues with another tool.
     auto setTool = [&](Tool t) { tool = t; paintTarget = -1; };
 
@@ -203,6 +230,36 @@ int main(int, char**) {
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (quitDialog.open) {  // modal too, same rules as the dialogs below
+                using Action = QuitDialog::Action;
+                Action act = Action::None;
+                bool consumed = true;
+                switch (e.type) {
+                case SDL_KEYDOWN:  // a held Esc, still repeating, must not cancel
+                    if (!e.key.repeat) act = quitDialog.onKey(e.key.keysym.sym);
+                    break;
+                case SDL_TEXTINPUT:   break;
+                case SDL_MOUSEMOTION: quitDialog.hover = quitDialog.buttonAt(e.motion.x, e.motion.y, w, h); break;
+                case SDL_MOUSEWHEEL:  break;
+                case SDL_MOUSEBUTTONDOWN:
+                    if (e.button.button == SDL_BUTTON_LEFT)
+                        act = quitDialog.onClick(e.button.x, e.button.y, w, h);
+                    break;
+                case SDL_QUIT: break;  // closing the window again: the dialog is the answer
+                default: consumed = false; break;
+                }
+                if (act == Action::Save) {
+                    if (saveNow()) running = false;  // a failed save stays open, shown in the HUD
+                    quitDialog.close();
+                } else if (act == Action::Discard) {
+                    running = false;
+                    quitDialog.close();
+                } else if (act == Action::Cancel) {
+                    quitDialog.close();
+                }
+                if (consumed) continue;
+            }
+
             if (dialog.open) {
                 // The dialog is modal: it takes keyboard and mouse input. Quit, window events and
                 // key/button releases still go through below so no key or button stays "held".
@@ -264,7 +321,7 @@ int main(int, char**) {
             }
 
             if (delDialog.open) {  // modal too, same rules as above
-                using Action = DeleteTilesetDialog::Action;
+                using Action = DeleteDialog::Action;
                 Action act = Action::None;
                 bool consumed = true;
                 switch (e.type) {
@@ -281,7 +338,8 @@ int main(int, char**) {
                 default: consumed = false; break;
                 }
                 if (act == Action::Delete) {
-                    int i = findWindow(tilesets, WindowRef{Tileset::Kind::Tileset, delDialog.tilesetId});
+                    Tileset::Kind kind = delDialog.map ? Tileset::Kind::TileMap : Tileset::Kind::Tileset;
+                    int i = findWindow(tilesets, WindowRef{kind, delDialog.id});
                     if (i >= 0) removeWindow(i);
                     delDialog.close();
                 } else if (act == Action::Cancel) {
@@ -315,7 +373,7 @@ int main(int, char**) {
 
             switch (e.type) {
             case SDL_QUIT:
-                running = false;
+                requestQuit();
                 break;
 
             case SDL_WINDOWEVENT:
@@ -489,7 +547,7 @@ int main(int, char**) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE:
                     if (menu.open) menu.open = false;
-                    else running = false;
+                    else requestQuit();
                     break;
                 case SDLK_SPACE:  spaceHeld = true; break;
                 case SDLK_v:      setTool(Tool::Select); break;
@@ -498,11 +556,7 @@ int main(int, char**) {
                 case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_g:      showChrome = !showChrome; break;
                 case SDLK_s:
-                    if (e.key.keysym.mod & KMOD_CTRL) {
-                        SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
-                        bool ok = saveProject(saveFile, tilesets, view);
-                        flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
-                    }
+                    if (e.key.keysym.mod & KMOD_CTRL) saveNow();
                     break;
                 case SDLK_F2: {  // rename the current layer in the layers panel
                     int i = findWindow(tilesets, selection);
@@ -512,12 +566,12 @@ int main(int, char**) {
                     }
                     break;
                 }
-                case SDLK_DELETE: {  // delete the current selection; a tileset asks first
+                case SDLK_DELETE: {  // delete the current selection; a tileset or tilemap asks first
                     int i = findWindow(tilesets, selection);
                     if (i < 0) break;
                     menu.open = false;
-                    if (tilesets[i].paintable()) delDialog.show(tilesets, i);
-                    else                         removeWindow(i);
+                    if (tilesets[i].paintable() || tilesets[i].isMap()) delDialog.show(tilesets, i);
+                    else                                                removeWindow(i);
                     break;
                 }
                 case SDLK_HOME:   cam.reset(w, h); break;
@@ -551,7 +605,7 @@ int main(int, char**) {
 
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
-        const bool modal = dialog.open || mapDialog.open || delDialog.open;
+        const bool modal = dialog.open || mapDialog.open || delDialog.open || quitDialog.open;
         // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
         float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
@@ -685,6 +739,7 @@ int main(int, char**) {
         if (dialog.open) dialog.draw(renderer, w, h);
         if (mapDialog.open) mapDialog.draw(renderer, w, h);
         if (delDialog.open) delDialog.draw(renderer, w, h);
+        if (quitDialog.open) quitDialog.draw(renderer, w, h);
         SDL_RenderPresent(renderer);
     }
 

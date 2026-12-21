@@ -1,4 +1,4 @@
-// Modal dialogs: New Tileset, New TileMap / New AnimationViewer, and Delete Tileset.
+// Modal dialogs: New Tileset, New TileMap / New AnimationViewer, Delete Tileset / TileMap, Quit.
 #pragma once
 #include <SDL.h>
 #include <cstddef>
@@ -105,24 +105,48 @@ struct NewTileMapDialog {
     void draw(SDL_Renderer* r, int sw, int sh) const;
 };
 
-// Modal "Delete Tileset" dialog: asks before deleting a tileset and every tilemap and animation
-// viewer that uses it (Enter / Delete: delete, Esc: cancel).
-struct DeleteTilesetDialog {
+// Modal "Delete Tileset" / "Delete TileMap" dialog: asks before deleting a tileset, with every
+// tilemap and animation viewer that uses it, or a tilemap (Enter / Delete: delete, Esc: cancel).
+struct DeleteDialog {
     enum class Action { None, Delete, Cancel };
     enum Button { NO_BUTTON = -1, CONFIRM = 0, CANCEL = 1 };
     // Layout, in screen pixels.
     static constexpr int W = 520, PAD = 16, LINE_H = 28, BTN_W = 104, BTN_H = 32;
 
     bool open = false;
-    int tilesetId = 0;      // the tileset to delete
-    std::string name;       // its name, and how many windows go with it; taken when shown
-    int maps = 0, viewers = 0;
+    bool map = false;       // deletes a tilemap rather than a tileset
+    int id = 0;             // the id of the window to delete
+    std::string name;       // its name, and for a tileset how many windows go with it
+    int maps = 0, viewers = 0;  // (taken when shown)
     int hover = NO_BUTTON;
 
     struct Layout { SDL_Rect box, title, line[2], button[2]; };
     static Layout layout(int sw, int sh);
 
     void show(const std::vector<Tileset>& sets, int index);
+    void close() { open = false; }
+
+    Action onKey(SDL_Keycode key);
+    int buttonAt(int sx, int sy, int sw, int sh) const;
+    Action onClick(int sx, int sy, int sw, int sh);
+    void draw(SDL_Renderer* r, int sw, int sh) const;
+};
+
+// Modal "Quit" dialog, shown when quitting with unsaved changes: save then quit (Enter), quit
+// without saving, or go back to editing (Esc).
+struct QuitDialog {
+    enum class Action { None, Save, Discard, Cancel };
+    enum Button { NO_BUTTON = -1, SAVE = 0, DISCARD = 1, CANCEL = 2 };
+    // Layout, in screen pixels.
+    static constexpr int W = 480, PAD = 16, LINE_H = 28, BTN_W = 120, BTN_H = 32;
+
+    bool open = false;
+    int hover = NO_BUTTON;
+
+    struct Layout { SDL_Rect box, title, line[2], button[3]; };
+    static Layout layout(int sw, int sh);
+
+    void show() { open = true; hover = NO_BUTTON; }
     void close() { open = false; }
 
     Action onKey(SDL_Keycode key);

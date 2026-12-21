@@ -28,8 +28,11 @@ constexpr uint32_t MAX_NAME = 256;  // bytes; far more than the rename field all
 namespace {
 
 struct Writer {
-    std::ofstream out;
-    void bytes(const void* p, size_t n) { out.write(static_cast<const char*>(p), (std::streamsize)n); }
+    std::vector<unsigned char> buf;
+    void bytes(const void* p, size_t n) {
+        const unsigned char* b = static_cast<const unsigned char*>(p);
+        buf.insert(buf.end(), b, b + n);
+    }
     void u8(uint8_t v) { bytes(&v, 1); }
     void u32(uint32_t v) {
         unsigned char b[4] = {(unsigned char)v, (unsigned char)(v >> 8),
@@ -56,7 +59,32 @@ struct Reader {
     float f32() { uint32_t bits = u32(); float v; std::memcpy(&v, &bits, 4); return v; }
 };
 
+// The window count and every window, back to front, as laid out in the file.
+void writeWindows(Writer& w, const std::vector<Tileset>& sets) {
+    w.u32((uint32_t)sets.size());
+    for (const Tileset& t : sets) {
+        w.u8((uint8_t)t.kind);  // Kind's order matches the kind byte
+        w.i32(t.id);
+        w.u32((uint32_t)t.name.size());
+        w.bytes(t.name.data(), t.name.size());
+        w.i32(t.x); w.i32(t.y); w.i32(t.w); w.i32(t.h); w.i32(t.tile);
+        if (t.paintable()) {
+            static_assert(sizeof(SDL_Color) == 4, "pixels are written as 4-byte RGBA");
+            w.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
+        } else {
+            w.i32(t.tilesetId);
+            for (int index : t.tiles) w.i32(index);  // none for an AnimationViewer
+        }
+    }
+}
+
 }  // namespace
+
+std::vector<unsigned char> projectSnapshot(const std::vector<Tileset>& sets) {
+    Writer w;
+    writeWindows(w, sets);
+    return std::move(w.buf);
+}
 
 std::string savePath() {
     std::string dir;
@@ -80,31 +108,19 @@ bool saveProject(const std::string& path, const std::vector<Tileset>& sets, cons
     tmp += ".tmp";
 
     Writer w;
-    w.out.open(tmp, std::ios::binary | std::ios::trunc);
-    if (!w.out) {
-        std::fprintf(stderr, "Save failed: cannot write %s\n", tmp.u8string().c_str());
-        return false;
-    }
     w.bytes(MAGIC, 4);
     w.u32(VERSION);
     w.f32(view.centerX); w.f32(view.centerY); w.i32(view.zoom);
-    w.u32((uint32_t)sets.size());
-    for (const Tileset& t : sets) {
-        w.u8((uint8_t)t.kind);  // Kind's order matches the kind byte
-        w.i32(t.id);
-        w.u32((uint32_t)t.name.size());
-        w.bytes(t.name.data(), t.name.size());
-        w.i32(t.x); w.i32(t.y); w.i32(t.w); w.i32(t.h); w.i32(t.tile);
-        if (t.paintable()) {
-            static_assert(sizeof(SDL_Color) == 4, "pixels are written as 4-byte RGBA");
-            w.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
-        } else {
-            w.i32(t.tilesetId);
-            for (int index : t.tiles) w.i32(index);  // none for an AnimationViewer
-        }
+    writeWindows(w, sets);
+
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        std::fprintf(stderr, "Save failed: cannot write %s\n", tmp.u8string().c_str());
+        return false;
     }
-    w.out.close();
-    if (!w.out) {
+    out.write(reinterpret_cast<const char*>(w.buf.data()), (std::streamsize)w.buf.size());
+    out.close();
+    if (!out) {
         std::fprintf(stderr, "Save failed: error writing %s\n", tmp.u8string().c_str());
         fs::remove(tmp, ec);
         return false;

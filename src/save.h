@@ -21,6 +21,10 @@ struct SavedView {
 // on error.
 bool saveProject(const std::string& path, const std::vector<Tileset>& sets, const SavedView& view);
 
+// The windows as they would be saved, without the view: equal snapshots mean nothing a save
+// keeps has changed (moving the camera does not count).
+std::vector<unsigned char> projectSnapshot(const std::vector<Tileset>& sets);
+
 // Replace `sets` with the windows saved in `path`, creating the tilesets' textures, and set
 // `view` to the saved view (zoom 0 if the file has none). False if there is no such file (sets
 // left empty), or if it is unreadable or invalid (logged; sets left empty). `nextTilesetId`,
