@@ -6,7 +6,8 @@
 //            bucket, the brush color becomes the color shown there (the topmost non-transparent
 //            pixel, through transparent pixels and empty cells); with tile edit, the picked
 //            tile becomes the tileset tile under it, or the tile a tilemap cell or animation
-//            viewer shows (with other tools, or where there is nothing to pick, nothing happens)
+//            viewer shows, through empty cells to the windows beneath (with other tools, or
+//            where there is nothing to pick, nothing happens)
 //   Menu:    right-click (without dragging) on the empty background, outside every window
 //            (frames included) > Add Tileset, which asks for the tile size and the tileset
 //            size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
@@ -231,26 +232,30 @@ int main(int, char**) {
     // Right-click (without dragging) at screen (sx, sy), world pixel (wx, wy), over a window's
     // content. Brush / Eraser / Fill: the brush color becomes the topmost non-transparent pixel
     // shown there (through transparent pixels and empty cells). TileEdit: the picked tile becomes
-    // the tile under the mouse in a tileset, or the one a tilemap cell or viewer frame shows.
-    // False if there is nothing to pick.
+    // the tile under the mouse in a tileset, or the one a tilemap cell or viewer frame shows (the
+    // topmost window with a tile there, through empty cells). False if there is nothing to pick.
     auto pickUnder = [&](int sx, int sy, int wx, int wy) {
         Hit hit = hitTest(tilesets, cam, sx, sy);
         if (hit.part != Part::Body) return false;
         if (tool == Tool::TileEdit) {
-            const Tileset& t = tilesets[hit.index];
-            if (t.paintable()) {
-                int index = t.tileIndexAt(wx, wy);
-                if (index < 0) return false;
-                pickTileset = t.id; pickTile = index;
+            // The topmost window with a tile there, through empty cells (they show what is
+            // beneath them), as the color pick goes through transparent pixels.
+            for (int i = (int)tilesets.size() - 1; i >= 0; --i) {
+                const Tileset& t = tilesets[i];
+                if (!t.contains(wx, wy)) continue;
+                if (t.paintable()) {
+                    pickTileset = t.id; pickTile = t.tileIndexAt(wx, wy);
+                    return true;
+                }
+                const Tileset* src = findTileset(tilesets, t.tilesetId);
+                int col, row;
+                t.cellAt(wx, wy, col, row);
+                int index = t.cellTile(col, row);
+                if (!src || index < 0 || index >= src->tileCount()) continue;
+                pickTileset = src->id; pickTile = index;
                 return true;
             }
-            const Tileset* src = findTileset(tilesets, t.tilesetId);
-            int col, row;
-            t.cellAt(wx, wy, col, row);
-            int index = t.cellTile(col, row);
-            if (!src || index < 0 || index >= src->tileCount()) return false;
-            pickTileset = src->id; pickTile = index;
-            return true;
+            return false;
         }
         if (tool != Tool::Brush && tool != Tool::Eraser && tool != Tool::Fill) return false;
         int i = pickWindow(tilesets, wx, wy);
