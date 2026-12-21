@@ -2,6 +2,11 @@
 // Controls:
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
 //   Zoom:    integer levels 1x-8x; mouse wheel (around the cursor); +/- keys (around screen center)
+//   Pick:    right-click (without dragging) on a window's content: with brush, eraser or paint
+//            bucket, the brush color becomes the color shown there (the topmost non-transparent
+//            pixel, through transparent pixels and empty cells); with tile edit, the picked
+//            tile becomes the tileset tile under it, or the tile a tilemap cell or animation
+//            viewer shows. Where there is nothing to pick, the right-click opens the menu
 //   Menu:    right-click (without dragging) > Add Tileset, which asks for the tile size and the
 //            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
@@ -216,6 +221,45 @@ int main(int, char**) {
                 : tool == Tool::Offset   ? t.paintable()
                 : t.paintable() || t.sourcePixel(wx, wy, findTileset(tilesets, t.tilesetId), sx, sy);
         return ok ? sole : -1;
+    };
+
+    // Right-click (without dragging) at screen (sx, sy), world pixel (wx, wy), over a window's
+    // content. Brush / Eraser / Fill: the brush color becomes the topmost non-transparent pixel
+    // shown there (through transparent pixels and empty cells). TileEdit: the picked tile becomes
+    // the tile under the mouse in a tileset, or the one a tilemap cell or viewer frame shows.
+    // False if there is nothing to pick (the menu opens instead).
+    auto pickUnder = [&](int sx, int sy, int wx, int wy) {
+        Hit hit = hitTest(tilesets, cam, sx, sy);
+        if (hit.part != Part::Body) return false;
+        if (tool == Tool::TileEdit) {
+            const Tileset& t = tilesets[hit.index];
+            if (t.paintable()) {
+                int index = t.tileIndexAt(wx, wy);
+                if (index < 0) return false;
+                pickTileset = t.id; pickTile = index;
+                return true;
+            }
+            const Tileset* src = findTileset(tilesets, t.tilesetId);
+            int col, row;
+            t.cellAt(wx, wy, col, row);
+            int index = t.cellTile(col, row);
+            if (!src || index < 0 || index >= src->tileCount()) return false;
+            pickTileset = src->id; pickTile = index;
+            return true;
+        }
+        if (tool != Tool::Brush && tool != Tool::Eraser && tool != Tool::Fill) return false;
+        int i = pickWindow(tilesets, wx, wy);
+        if (i < 0) return false;
+        const Tileset& t = tilesets[i];
+        if (t.paintable()) {
+            brushColor = t.pixels[(size_t)(wy - t.y) * t.w + (wx - t.x)];
+            return true;
+        }
+        const Tileset* src = findTileset(tilesets, t.tilesetId);
+        int tx, ty;
+        if (!t.sourcePixel(wx, wy, src, tx, ty)) return false;
+        brushColor = src->pixels[(size_t)ty * src->w + tx];
+        return true;
     };
 
     bool running = true;
@@ -762,7 +806,8 @@ int main(int, char**) {
                     rightDown = false;
                     int px, py;
                     worldPixel(e.button.x, e.button.y, px, py);
-                    menu.show(e.button.x, e.button.y, px, py, w, h);
+                    if (!pickUnder(e.button.x, e.button.y, px, py))
+                        menu.show(e.button.x, e.button.y, px, py, w, h);
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     if (resizeTarget >= 0) finishResize();
                     paintTarget = -1;
