@@ -3,7 +3,7 @@
 #include <SDL.h>
 
 constexpr int   MIN_ZOOM       = 1;
-constexpr int   MAX_ZOOM       = 8;
+constexpr int   MAX_ZOOM       = 16;
 constexpr float GRID_STEP      = 16.0f;  // minor grid spacing in world units (fixed at every zoom)
 constexpr int   MAJOR_EVERY    = 8;      // a major line every N minor lines
 constexpr float KEY_PAN_SPEED  = 800.0f; // screen px per second

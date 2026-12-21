@@ -1,7 +1,7 @@
 // SpriteEditor: infinite grid canvas with pan, zoom and pixel tilesets you can paint in.
 // Controls:
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
-//   Zoom:    integer levels 1x-8x; mouse wheel (around the cursor); +/- keys (around screen center)
+//   Zoom:    integer levels 1x-16x; mouse wheel (around the cursor); +/- keys (around screen center)
 //   Pick:    right-click (without dragging) on a window's content: with brush, eraser or paint
 //            bucket, the brush color becomes the color shown there (the topmost non-transparent
 //            pixel, through transparent pixels and empty cells); with tile edit, the picked
