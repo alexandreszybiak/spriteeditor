@@ -10,7 +10,8 @@
 //            right-click > Add AnimationViewer, which asks for a tileset the same way; the viewer
 //            (red frame) is one tile of that tileset in size
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
-//   View:    G hides or shows the grids (world and tile) and window frames, to see the pixels alone
+//   View:    G hides or shows the grids (world and tile), window frames and the
+//            selection outline, to see the pixels alone
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
 //            on transparent pixels go through to the windows underneath, on nothing deselect
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
@@ -716,9 +717,11 @@ int main(int, char**) {
             }
         };
         int selIndex = findWindow(tilesets, selection);
-        if (selectHover >= 0 && selectHover != selIndex)
-            outlineWindow(selectHover, SDL_Color{255, 255, 255, 160}, 1);
-        if (selIndex >= 0) outlineWindow(selIndex, SELECT_COLOR, 2);
+        if (showChrome) {  // G hides the selection outlines too, to see the pixels alone
+            if (selectHover >= 0 && selectHover != selIndex)
+                outlineWindow(selectHover, SDL_Color{255, 255, 255, 160}, 1);
+            if (selIndex >= 0) outlineWindow(selIndex, SELECT_COLOR, 2);
+        }
 
         if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
