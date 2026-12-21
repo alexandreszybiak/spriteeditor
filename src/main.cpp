@@ -7,6 +7,7 @@
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
+//   View:    G hides or shows the grids (world and tile) and window frames, to see the pixels alone
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
 //            on transparent pixels go through to the windows underneath, on nothing deselect
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
@@ -142,6 +143,7 @@ int main(int, char**) {
 
     bool running = true;
     bool spaceHeld = false;
+    bool showChrome = true;        // G: show the grids and window frames
     Uint8 panButton = 0;           // mouse button currently panning, 0 if none
     bool rightDown = false;        // right button held but not (yet) panning
     int rightStartX = 0, rightStartY = 0;
@@ -442,6 +444,7 @@ int main(int, char**) {
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
+                case SDLK_g:      showChrome = !showChrome; break;
                 case SDLK_s:
                     if (e.key.keysym.mod & KMOD_CTRL) {
                         SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
@@ -543,7 +546,7 @@ int main(int, char**) {
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(renderer, 30, 30, 36, 255);
         SDL_RenderClear(renderer);
-        drawGrid(renderer, cam, w, h);
+        if (showChrome) drawGrid(renderer, cam, w, h);
         // Upload painted pixels first: tilemaps draw from these textures, maybe before the tileset.
         for (Tileset& t : tilesets)
             if (t.paintable() && t.dirty) {
@@ -564,7 +567,7 @@ int main(int, char**) {
         for (int i = 0; i < (int)tilesets.size(); ++i) {
             const Tileset& t = tilesets[i];
             const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
-            drawTileset(renderer, cam, t, source, w, h, i == activeFrame);
+            drawTileset(renderer, cam, t, source, w, h, i == activeFrame, showChrome);
             // With TileEdit, mark the picked tile in its tileset (drawn here so windows on top
             // still cover it).
             if (tileTool && &t == pickSrc)

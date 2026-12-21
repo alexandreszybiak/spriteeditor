@@ -33,13 +33,9 @@ Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, int sy)
     return {};
 }
 
-void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Tileset* source,
-                 int sw, int sh, bool active) {
-    TilesetLayout l = layoutOf(cam, t);
+static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
+                      const Tileset* source, bool active) {
     const SDL_Rect& dst = l.body;
-    SDL_Rect screen{0, 0, sw, sh};
-    if (!SDL_HasIntersection(&l.frame, &screen)) return;
-
     // Window frame: drop shadow, colored border with a thick title bar, title text. The body is
     // left unfilled so the background shows through it: the shadow only runs along the outside
     // right and bottom edges, and the border is drawn as strips around the body.
@@ -72,6 +68,16 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
     drawText(r, title, l.title.x + 8, l.title.y + (TITLE_H - 7 * FONT_SCALE) / 2, FONT_SCALE);
     SDL_RenderSetClipRect(r, nullptr);
+}
+
+void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Tileset* source,
+                 int sw, int sh, bool active, bool chrome) {
+    TilesetLayout l = layoutOf(cam, t);
+    const SDL_Rect& dst = l.body;
+    SDL_Rect screen{0, 0, sw, sh};
+    if (!SDL_HasIntersection(&l.frame, &screen)) return;
+
+    if (chrome) drawFrame(r, l, t, source, active);
 
     if (t.paintable()) {
         SDL_RenderCopy(r, t.tex, nullptr, &dst);
@@ -96,7 +102,7 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
     }
 
     // Tile boundaries inside the canvas; skipped when tiles are too small on screen to see.
-    if (t.tile * cam.zoom < 4) return;
+    if (!chrome || t.tile * cam.zoom < 4) return;
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 28);
     const int step = t.tile;

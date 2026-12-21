@@ -24,5 +24,6 @@ struct Hit { int index = -1; Part part = Part::None; };
 Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, int sy);
 
 // Draw a window. For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).
+// Without `chrome`, only its pixels are drawn: no frame, title, shadow or tile grid.
 void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Tileset* source,
-                 int sw, int sh, bool active);
+                 int sw, int sh, bool active, bool chrome);
