@@ -1,4 +1,4 @@
-// Saving every tileset and tilemap to a file, and loading them back.
+// Saving every window (tileset, tilemap, animation viewer) to a file, and loading them back.
 #pragma once
 #include <SDL.h>
 #include <string>
@@ -16,14 +16,14 @@ struct SavedView {
 };
 
 // Write the view, then every window, back to front: kind, id, name, position, size, tile size,
-// and a tileset's pixels or a tilemap's tileset and cells. Written to a temporary file first,
+// and a tileset's pixels, a tilemap's tileset and cells, or an animation viewer's tileset. Written to a temporary file first,
 // then moved over `path`, so a failed save leaves the previous one intact. False (and logged)
 // on error.
 bool saveProject(const std::string& path, const std::vector<Tileset>& sets, const SavedView& view);
 
 // Replace `sets` with the windows saved in `path`, creating the tilesets' textures, and set
 // `view` to the saved view (zoom 0 if the file has none). False if there is no such file (sets
-// left empty), or if it is unreadable or invalid (logged; sets left empty). `nextTilesetId` /
-// `nextTileMapId` become one past the highest id of each kind.
+// left empty), or if it is unreadable or invalid (logged; sets left empty). `nextTilesetId`,
+// `nextTileMapId` and `nextViewerId` become one past the highest id of each kind.
 bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>& sets,
-                 SavedView& view, int& nextTilesetId, int& nextTileMapId);
+                 SavedView& view, int& nextTilesetId, int& nextTileMapId, int& nextViewerId);

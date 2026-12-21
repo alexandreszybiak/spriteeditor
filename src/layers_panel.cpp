@@ -95,7 +95,8 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
             SDL_RenderFillRect(r, &rc);
         }
 
-        SDL_Color kc = t.paintable() ? FRAME_COLOR_ACTIVE : MAP_FRAME_COLOR_ACTIVE;
+        SDL_Color kc = t.paintable() ? FRAME_COLOR_ACTIVE
+                     : t.isMap()     ? MAP_FRAME_COLOR_ACTIVE : ANIM_FRAME_COLOR_ACTIVE;
         SDL_Rect chip{x0 + PAD, y + PAD, CHIP, CHIP};
         SDL_SetRenderDrawColor(r, kc.r, kc.g, kc.b, 255);
         SDL_RenderFillRect(r, &chip);

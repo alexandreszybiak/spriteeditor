@@ -1,4 +1,4 @@
-// Tileset and TileMap windows: their data, and how they are created and edited.
+// Tileset, TileMap and AnimationViewer windows: their data, and how they are created and edited.
 #pragma once
 #include <SDL.h>
 #include <cstdlib>
@@ -7,12 +7,14 @@
 
 // A window placed in the world. (x, y) is its top-left corner in world pixels.
 // A Tileset is a pixel canvas you paint in; a TileMap is a grid of cells, each showing one tile of a Tileset.
+// An AnimationViewer refers to a Tileset and is one of its tiles in size (no content of its own yet).
 struct Tileset {
-    enum class Kind { Tileset, TileMap };
+    enum class Kind { Tileset = 0, TileMap = 1, AnimationViewer = 2 };  // values saved to files
     Kind kind = Kind::Tileset;
     int id = 0;  // counted per kind
     std::string name;  // shown in the title bar and the layers panel; renamed with F2
-    int tilesetId = 0;  // TileMap only: id of the Tileset it uses (ids are stable, indices are not)
+    // TileMap / AnimationViewer: id of the Tileset it uses (ids are stable, indices are not)
+    int tilesetId = 0;
     int x = 0, y = 0, w = 0, h = 0;
     int tile = 16;  // tile size in pixels; w and h are whole multiples of it
     // TileMap only: one entry per cell, row by row (cols() * rows()). Each is the index of a tile
@@ -24,6 +26,7 @@ struct Tileset {
     bool dirty = true;
 
     bool paintable() const { return kind == Kind::Tileset; }
+    bool isMap() const { return kind == Kind::TileMap; }
     int cols() const { return w / tile; }  // size in tiles
     int rows() const { return h / tile; }
     int tileCount() const { return cols() * rows(); }
@@ -91,6 +94,11 @@ bool createTexture(SDL_Renderer* r, Tileset& t);
 // Add an empty tilemap window using tileset `tilesetId`, whose tiles are `tile` px, top-left at
 // world (wx, wy). It has no pixels or textures of its own: it draws from the tileset's texture.
 void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId, int tile);
+
+// Add an animation viewer using tileset `tilesetId`, whose tiles are `tile` px, top-left at world
+// (wx, wy): one tile in size. Like a tilemap, it has no pixels or texture of its own.
+void createAnimationViewer(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId,
+                           int tile);
 
 // The tileset with this id, or nullptr if there is none.
 const Tileset* findTileset(const std::vector<Tileset>& sets, int id);

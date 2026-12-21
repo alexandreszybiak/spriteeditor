@@ -25,7 +25,7 @@ bool Tileset::opaqueAt(int wx, int wy, const Tileset* source) const {
 
 bool Tileset::sourcePixel(int wx, int wy, const Tileset* source, int& tx, int& ty) const {
     // Tiles are drawn only when the sizes match.
-    if (paintable() || !contains(wx, wy) || !source || source->tile != tile) return false;
+    if (!isMap() || !contains(wx, wy) || !source || source->tile != tile) return false;
     int col, row;
     cellAt(wx, wy, col, row);
     int index = tiles[(size_t)row * cols() + col];
@@ -43,7 +43,7 @@ void Tileset::set(int wx, int wy, SDL_Color c) {
 }
 
 void Tileset::setCell(int col, int row, int index) {
-    if (paintable() || col < 0 || row < 0 || col >= cols() || row >= rows()) return;
+    if (!isMap() || col < 0 || row < 0 || col >= cols() || row >= rows()) return;
     tiles[(size_t)row * cols() + col] = index;
 }
 
@@ -101,6 +101,19 @@ void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tiles
     sets.push_back(std::move(t));
 }
 
+void createAnimationViewer(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId,
+                           int tile) {
+    Tileset t;
+    t.kind = Tileset::Kind::AnimationViewer;
+    t.id = id;
+    t.name = "Animation " + std::to_string(id);
+    t.tilesetId = tilesetId;
+    t.x = wx; t.y = wy; t.tile = tile;
+    t.w = t.h = tile;
+    t.dirty = false;
+    sets.push_back(std::move(t));
+}
+
 const Tileset* findTileset(const std::vector<Tileset>& sets, int id) {
     for (const Tileset& t : sets)
         if (t.paintable() && t.id == id) return &t;
@@ -120,7 +133,7 @@ int findWindow(const std::vector<Tileset>& sets, WindowRef ref) {
 int pickWindow(const std::vector<Tileset>& sets, int wx, int wy) {
     for (int i = (int)sets.size() - 1; i >= 0; --i) {
         const Tileset& t = sets[i];
-        const Tileset* source = t.paintable() ? nullptr : findTileset(sets, t.tilesetId);
+        const Tileset* source = t.isMap() ? findTileset(sets, t.tilesetId) : nullptr;
         if (t.opaqueAt(wx, wy, source)) return i;
     }
     return -1;

@@ -48,7 +48,8 @@ static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
     };
     SDL_RenderFillRects(r, shadows, 2);
     SDL_Color fc = t.paintable() ? (active ? FRAME_COLOR_ACTIVE : FRAME_COLOR)
-                                 : (active ? MAP_FRAME_COLOR_ACTIVE : MAP_FRAME_COLOR);
+                 : t.isMap()     ? (active ? MAP_FRAME_COLOR_ACTIVE : MAP_FRAME_COLOR)
+                                 : (active ? ANIM_FRAME_COLOR_ACTIVE : ANIM_FRAME_COLOR);
     SDL_SetRenderDrawColor(r, fc.r, fc.g, fc.b, 255);
     SDL_Rect border[4] = {
         l.title,                                                     // top (title bar)
@@ -60,7 +61,7 @@ static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);  // subtle highlight along the top edge
     SDL_RenderDrawLine(r, l.frame.x, l.frame.y, l.frame.x + l.frame.w - 1, l.frame.y);
 
-    std::string titleText = t.name;  // a tilemap also names the tileset it uses
+    std::string titleText = t.name;  // tilemaps and viewers also name the tileset they use
     if (!t.paintable()) titleText += " - " + (source ? source->name : std::string("No tileset"));
     const char* title = titleText.c_str();
     SDL_Rect clip{l.title.x + 6, l.title.y, SDL_max(0, l.title.w - 12), l.title.h};
@@ -81,7 +82,7 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
 
     if (t.paintable()) {
         SDL_RenderCopy(r, t.tex, nullptr, &dst);
-    } else {
+    } else if (t.isMap()) {
         // TileMap: each cell shows the tile of `source` its index points at.
         if (source && source->tile == t.tile) {
             // Only the cells on screen.

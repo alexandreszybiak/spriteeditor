@@ -1,4 +1,4 @@
-// Modal dialogs: New Tileset and New TileMap.
+// Modal dialogs: New Tileset, and New TileMap / New AnimationViewer.
 #pragma once
 #include <SDL.h>
 #include <cstddef>
@@ -50,6 +50,7 @@ struct NewTilesetDialog {
 };
 
 // Modal "New TileMap" dialog: pick the existing tileset whose tiles the new tilemap will use.
+// Also serves as "New AnimationViewer", which asks for the tileset the same way.
 struct NewTileMapDialog {
     enum class Action { None, Create, Cancel };
     enum Button { NO_BUTTON = -1, CREATE = 0, CANCEL = 1 };
@@ -59,7 +60,8 @@ struct NewTileMapDialog {
     static constexpr int BTN_W = 104, BTN_H = 32;
 
     bool open = false;
-    int wx = 0, wy = 0;          // world point where the new tilemap's top-left corner goes
+    bool viewer = false;         // creates an AnimationViewer instead of a TileMap
+    int wx = 0, wy = 0;          // world point where the new window's top-left corner goes
     std::vector<Entry> entries;  // the tilesets, by id; taken when shown (the dialog is modal)
     int selected = -1;           // index into entries, -1 when there are none
     int scroll = 0;              // first visible entry
@@ -69,7 +71,8 @@ struct NewTileMapDialog {
     struct Layout { SDL_Rect box, title, label, list, button[2]; };
     static Layout layout(int sw, int sh);
 
-    void show(int worldX, int worldY, const std::vector<Tileset>& sets);
+    // `forViewer`: the tileset is for a new AnimationViewer rather than a new TileMap.
+    void show(int worldX, int worldY, const std::vector<Tileset>& sets, bool forViewer);
     void close() { open = false; }
 
     const Entry& chosen() const { return entries[selected]; }  // valid after Action::Create

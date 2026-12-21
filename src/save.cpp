@@ -16,12 +16,13 @@ namespace fs = std::filesystem;
 //   "SPRS", u32 version,
 //   version 2 and up: f32 view center x, f32 view center y (IEEE bits as u32), i32 zoom,
 //   u32 window count, then per window, back to front:
-//   u8 kind (0 Tileset, 1 TileMap), i32 id, u32 name length, name bytes (UTF-8),
-//   i32 x, y, w, h, tile, then
+//   u8 kind (0 Tileset, 1 TileMap, 2 AnimationViewer from version 3), i32 id, u32 name length,
+//   name bytes (UTF-8), i32 x, y, w, h, tile, then
 //     Tileset: w * h RGBA pixels, 4 bytes each, row by row
 //     TileMap: i32 tileset id, then cols * rows i32 tile indices, row by row (-1: empty)
+//     AnimationViewer: i32 tileset id (w and h equal tile)
 static const char MAGIC[4] = {'S', 'P', 'R', 'S'};
-constexpr uint32_t VERSION = 2;  // 1: no view
+constexpr uint32_t VERSION = 3;  // 1: no view; 2: no AnimationViewer
 constexpr uint32_t MAX_NAME = 256;  // bytes; far more than the rename field allows
 
 namespace {
@@ -89,7 +90,7 @@ bool saveProject(const std::string& path, const std::vector<Tileset>& sets, cons
     w.f32(view.centerX); w.f32(view.centerY); w.i32(view.zoom);
     w.u32((uint32_t)sets.size());
     for (const Tileset& t : sets) {
-        w.u8(t.paintable() ? 0 : 1);
+        w.u8((uint8_t)t.kind);  // Kind's order matches the kind byte
         w.i32(t.id);
         w.u32((uint32_t)t.name.size());
         w.bytes(t.name.data(), t.name.size());
@@ -99,7 +100,7 @@ bool saveProject(const std::string& path, const std::vector<Tileset>& sets, cons
             w.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
         } else {
             w.i32(t.tilesetId);
-            for (int index : t.tiles) w.i32(index);
+            for (int index : t.tiles) w.i32(index);  // none for an AnimationViewer
         }
     }
     w.out.close();
@@ -119,7 +120,7 @@ bool saveProject(const std::string& path, const std::vector<Tileset>& sets, cons
 }
 
 bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>& sets,
-                 SavedView& view, int& nextTilesetId, int& nextTileMapId) {
+                 SavedView& view, int& nextTilesetId, int& nextTileMapId, int& nextViewerId) {
     sets.clear();
     fs::path file = fs::u8path(path);
     std::error_code ec;
@@ -151,12 +152,12 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
     if (!rd.ok) return fail("file is truncated");
 
     std::set<std::pair<int, int>> ids;  // (kind, id), to catch duplicates
-    int maxTileset = 0, maxTileMap = 0;
+    int maxTileset = 0, maxTileMap = 0, maxViewer = 0;
     for (uint32_t n = 0; n < count; ++n) {
         Tileset t;
         uint8_t kind = rd.u8();
-        if (kind > 1) return fail("unknown window kind");
-        t.kind = kind == 0 ? Tileset::Kind::Tileset : Tileset::Kind::TileMap;
+        if (kind > (version >= 3 ? 2 : 1)) return fail("unknown window kind");
+        t.kind = (Tileset::Kind)kind;
         t.id = rd.i32();
         uint32_t nameLen = rd.u32();
         if (!rd.ok) return fail("file is truncated");
@@ -179,6 +180,12 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
             if (!rd.ok) return fail("file is truncated");
             if (!createTexture(r, t)) return fail("cannot create a texture");
             if (t.id > maxTileset) maxTileset = t.id;
+        } else if (t.kind == Tileset::Kind::AnimationViewer) {
+            if (t.w != t.tile || t.h != t.tile) return fail("animation viewer is not one tile");
+            t.tilesetId = rd.i32();
+            if (!rd.ok) return fail("file is truncated");
+            t.dirty = false;
+            if (t.id > maxViewer) maxViewer = t.id;
         } else {
             t.tilesetId = rd.i32();
             t.tiles.resize((size_t)t.tileCount());
@@ -196,6 +203,7 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
     sets = std::move(loaded);
     nextTilesetId = maxTileset + 1;
     nextTileMapId = maxTileMap + 1;
+    nextViewerId = maxViewer + 1;
     view = v;
     return true;
 }

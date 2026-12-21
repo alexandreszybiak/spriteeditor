@@ -6,6 +6,8 @@
 //            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel)
+//            right-click > Add AnimationViewer, which asks for a tileset the same way; the viewer
+//            (red frame) is one tile of that tileset in size
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
 //   View:    G hides or shows the grids (world and tile) and window frames, to see the pixels alone
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
@@ -78,9 +80,11 @@ int main(int, char**) {
     std::vector<Tileset> tilesets;  // tilesets and tilemaps, back to front: the last is on top
     int nextTilesetId = 1;
     int nextTileMapId = 1;
+    int nextViewerId = 1;  // AnimationViewer windows
     const std::string saveFile = savePath();
     SavedView savedView;
-    if (loadProject(renderer, saveFile, tilesets, savedView, nextTilesetId, nextTileMapId)) {
+    if (loadProject(renderer, saveFile, tilesets, savedView, nextTilesetId, nextTileMapId,
+                    nextViewerId)) {
         std::printf("Loaded %s\n", saveFile.c_str());
         if (savedView.zoom > 0) {  // put the saved center point at the screen center
             cam.zoom = savedView.zoom;
@@ -120,7 +124,7 @@ int main(int, char**) {
     };
     // TileEdit paints only on tilemaps that use the tileset the picked tile comes from.
     auto canPlaceOn = [&](const Tileset& t) {
-        return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
+        return t.isMap() && pickTile >= 0 && t.tilesetId == pickTileset;
     };
     // Window a Brush / Eraser / TileEdit stroke starting at world pixel (wx, wy) acts on, given
     // `hit`, the topmost window part under the mouse; -1 if none. The current layer, even where
@@ -230,7 +234,11 @@ int main(int, char**) {
                 }
                 if (act == Action::Create) {
                     const NewTileMapDialog::Entry& ts = mapDialog.chosen();
-                    createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy, ts.id, ts.tile);
+                    if (mapDialog.viewer)
+                        createAnimationViewer(tilesets, nextViewerId++, mapDialog.wx, mapDialog.wy,
+                                              ts.id, ts.tile);
+                    else
+                        createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy, ts.id, ts.tile);
                     mapDialog.close();
                 } else if (act == Action::Cancel) {
                     mapDialog.close();
@@ -289,8 +297,8 @@ int main(int, char**) {
                         int gy = (int)(std::floor(menu.wy / GRID_STEP) * GRID_STEP);
                         if (item == 0)
                             dialog.show(gx, gy);  // asks for the size; the dialog creates it
-                        else if (item == 1)
-                            mapDialog.show(gx, gy, tilesets);  // asks for the tileset to use
+                        else if (item == 1 || item == 2)  // asks for the tileset to use
+                            mapDialog.show(gx, gy, tilesets, item == 2);
                         menu.open = false;
                         break;
                     }

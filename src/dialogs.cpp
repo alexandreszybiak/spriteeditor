@@ -198,8 +198,10 @@ NewTileMapDialog::Layout NewTileMapDialog::layout(int sw, int sh) {
     return l;
 }
 
-void NewTileMapDialog::show(int worldX, int worldY, const std::vector<Tileset>& sets) {
+void NewTileMapDialog::show(int worldX, int worldY, const std::vector<Tileset>& sets,
+                            bool forViewer) {
     open = true;
+    viewer = forViewer;
     wx = worldX; wy = worldY;
     hover = NO_BUTTON;
     entries.clear();
@@ -284,7 +286,7 @@ NewTileMapDialog::Action NewTileMapDialog::onClick(int sx, int sy, int sw, int s
 void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     const Layout l = layout(sw, sh);
     const int textH = 7 * FONT_SCALE;
-    drawDialogFrame(r, sw, sh, l.box, l.title, "New TileMap");
+    drawDialogFrame(r, sw, sh, l.box, l.title, viewer ? "New AnimationViewer" : "New TileMap");
 
     SDL_SetRenderDrawColor(r, 200, 200, 208, 255);
     drawText(r, "Tileset to use", l.label.x, l.label.y + (LABEL_H - 8 - textH) / 2, FONT_SCALE);

@@ -1,4 +1,5 @@
-// Layers panel along the right edge: every Tileset and TileMap by name, front to back.
+// Layers panel along the right edge: every Tileset, TileMap and AnimationViewer by name, front to
+// back.
 #pragma once
 #include <SDL.h>
 #include <string>
