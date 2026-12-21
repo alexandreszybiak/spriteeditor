@@ -31,6 +31,20 @@ struct LayersPanel {
     void onText(const char* s);  // typed characters (SDL_TEXTINPUT)
     void onBackspace();
 
+    // Reordering: pressing a row and dragging it past DRAG_THRESHOLD moves that layer to the gap
+    // between rows nearest the mouse when the button is released.
+    int pressed = -1;        // index of the layer whose row the left button went down on, or -1
+    int pressY = 0;          // screen y of that press
+    bool reordering = false; // the press has become a drag
+
+    void press(int index, int sy) { pressed = index; pressY = sy; reordering = false; }
+    void cancelPress() { pressed = -1; reordering = false; }
+    // Mouse moved to screen y `sy` with the button down: starts the drag past the threshold.
+    void dragTo(int sy);
+    // Button released at screen y `sy`: moves the dragged layer, if any, and ends the press.
+    // True if the layer order changed.
+    bool release(std::vector<Tileset>& sets, int sy);
+
     static bool contains(int sx, int sw) { return sx >= sw - W && sx < sw; }
 
     // Index into `sets` of the layer row under screen point (sx, sy), or -1.
@@ -40,11 +54,15 @@ struct LayersPanel {
     // Scroll by `rows` (positive: down), kept within the list.
     void scrollBy(int rows, int sh, int count);
 
-    // `hover` is the layer under the mouse and `selected` the current selection, -1 if none.
+    // `hover` is the layer under the mouse and `selected` the current selection, -1 if none;
+    // `my` is the mouse's screen y, for the drop marker while reordering.
     void draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
-              int hover, int selected);
+              int hover, int selected, int my);
 
 private:
     static int visibleRows(int sh) { return SDL_max(0, (sh - HEADER_H) / ROW_H); }
+    // The gap between rows nearest screen y `sy`, as the row it comes before (0: above the
+    // first row, count: below the last).
+    int gapAt(int sy, int count) const;
     void clampScroll(int sh, int count);
 };

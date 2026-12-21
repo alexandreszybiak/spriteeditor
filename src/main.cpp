@@ -22,6 +22,7 @@
 //            With any tool, a left-click on a window's frame (title bar or border) selects it
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
+//            Drag a row up or down and drop it between two others to change the layer order.
 //            F2 renames the current selection in its row (Enter / click elsewhere: save,
 //            Esc: cancel; letters, digits, space and '-').
 //            Delete removes the current selection. A tileset or tilemap asks first (Enter /
@@ -194,6 +195,7 @@ int main(int, char**) {
         if (!findTileset(tilesets, pickTileset)) { pickTileset = 0; pickTile = -1; }
         paintTarget = -1;  // indices shifted: end any stroke or drag
         dragTarget = -1;
+        layers.cancelPress();
         layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
     };
 
@@ -467,8 +469,10 @@ int main(int, char**) {
                 }
                 if (LayersPanel::contains(mx, w)) {  // so does the layers panel
                     int i = layers.layerAt(mx, my, w, h, (int)tilesets.size());
-                    if (e.button.button == SDL_BUTTON_LEFT && i >= 0)
+                    if (e.button.button == SDL_BUTTON_LEFT && i >= 0) {
                         selection = WindowRef{tilesets[i].kind, tilesets[i].id};
+                        layers.press(i, my);  // dragging the row then reorders the layers
+                    }
                     break;
                 }
                 if (overViewerBar(mx, my)) {  // and the viewer's button bar
@@ -547,6 +551,7 @@ int main(int, char**) {
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     paintTarget = -1;
                     dragTarget = -1;
+                    layers.release(tilesets, e.button.y);
                 }
                 break;
 
@@ -576,6 +581,7 @@ int main(int, char**) {
                     else                        paintPixels(t, lastPx, lastPy, px, py);
                     lastPx = px; lastPy = py;
                 }
+                layers.dragTo(e.motion.y);
                 if (menu.open) menu.hover = menu.itemAt(e.motion.x, e.motion.y);
                 break;
 
@@ -676,6 +682,7 @@ int main(int, char**) {
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
         const bool modal = dialog.open || mapDialog.open || delDialog.open || quitDialog.open;
+        if (modal) layers.cancelPress();  // the dialog takes the button release
         // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
         float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
@@ -688,7 +695,7 @@ int main(int, char**) {
         SDL_GetMouseState(&mx, &my);
         worldPixel(mx, my, hoverPx, hoverPy);
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
-                    dragTarget < 0 && paintTarget < 0;
+                    dragTarget < 0 && paintTarget < 0 && layers.pressed < 0;
         bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
                       overViewerBar(mx, my);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
@@ -721,7 +728,8 @@ int main(int, char**) {
         bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
         bool placingTile = aim && tileTool && strokeAim && canPlaceOn(*aim);  // over a tilemap it can place on
         bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
-        SDL_Cursor* want = (panButton || spaceHeld || dragTarget >= 0) ? panCursor
+        SDL_Cursor* want = layers.reordering ? grabCursor
+                         : (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : hover.part == Part::Title ? grabCursor
                          : tileBlocked || paintBlocked ? noCursor
                          : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
@@ -811,8 +819,9 @@ int main(int, char**) {
         int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
         int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
-        int layerHover = !menu.open && !modal ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
-        layers.draw(renderer, w, h, tilesets, layerHover, selIndex);
+        int layerHover = !menu.open && !modal && !layers.reordering
+                       ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
+        layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile, status, statusError);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);

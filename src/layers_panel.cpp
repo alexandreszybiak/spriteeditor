@@ -1,6 +1,35 @@
 #include "layers_panel.h"
 #include "text.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
+
+int LayersPanel::gapAt(int sy, int count) const {
+    float pos = (sy - HEADER_H) / (float)ROW_H + scroll;
+    return SDL_max(0, SDL_min(count, (int)std::floor(pos + 0.5f)));
+}
+
+void LayersPanel::dragTo(int sy) {
+    if (pressed >= 0 && !reordering && std::abs(sy - pressY) > DRAG_THRESHOLD) reordering = true;
+}
+
+bool LayersPanel::release(std::vector<Tileset>& sets, int sy) {
+    const int count = (int)sets.size();
+    const int from = pressed;
+    const bool drop = reordering && from >= 0 && from < count;
+    cancelPress();
+    if (!drop) return false;
+    // Work in rows (front to back), then turn the row back into an index (back to front).
+    int row = count - 1 - from;
+    int gap = gapAt(sy, count);
+    if (gap == row || gap == row + 1) return false;  // dropped next to itself
+    int newRow = gap > row ? gap - 1 : gap;
+    int to = count - 1 - newRow;
+    if (to > from) std::rotate(sets.begin() + from, sets.begin() + from + 1, sets.begin() + to + 1);
+    else           std::rotate(sets.begin() + to, sets.begin() + from, sets.begin() + from + 1);
+    return true;
+}
 
 int LayersPanel::layerAt(int sx, int sy, int sw, int sh, int count) const {
     if (!contains(sx, sw) || sy < HEADER_H || sy >= sh) return -1;
@@ -53,7 +82,7 @@ void LayersPanel::onBackspace() {
 }
 
 void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
-                       int hover, int selected) {
+                       int hover, int selected, int my) {
     const int count = (int)sets.size();
     clampScroll(sh, count);  // the window or the list may have shrunk
     const int x0 = sw - W;
@@ -90,7 +119,7 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
             SDL_Rect mark{x0 + 1, y, 3, ROW_H};  // selection color strip on the left edge
             SDL_SetRenderDrawColor(r, SELECT_COLOR.r, SELECT_COLOR.g, SELECT_COLOR.b, 255);
             SDL_RenderFillRect(r, &mark);
-        } else if (i == hover) {
+        } else if (i == hover || (reordering && i == pressed)) {
             SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
             SDL_RenderFillRect(r, &rc);
         }
@@ -117,6 +146,17 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
         } else {
             SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
             drawText(r, t.name.c_str(), tx, y + PAD);
+        }
+    }
+    if (reordering && pressed >= 0 && pressed < count) {
+        // Drop marker: a line in the gap the dragged layer would move to, unless it stays put.
+        int row = count - 1 - pressed;
+        int gap = gapAt(my, count);
+        if (gap != row && gap != row + 1) {
+            int y = HEADER_H + (gap - scroll) * ROW_H;
+            SDL_Rect line{x0 + 1, y - 1, W - 1, 3};
+            SDL_SetRenderDrawColor(r, SELECT_COLOR.r, SELECT_COLOR.g, SELECT_COLOR.b, 255);
+            SDL_RenderFillRect(r, &line);
         }
     }
     SDL_RenderSetClipRect(r, nullptr);
