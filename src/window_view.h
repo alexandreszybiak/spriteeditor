@@ -16,9 +16,22 @@ struct TilesetLayout {
 };
 
 TilesetLayout layoutOf(const Camera& cam, const Tileset& t);
+// Layout of a window whose canvas covers world rect (wx, wy, ww, wh).
+TilesetLayout layoutOf(const Camera& cam, int wx, int wy, int ww, int wh);
+
+// Edges of a window being resized (bits of Hit::edges).
+enum Edge { EDGE_LEFT = 1, EDGE_RIGHT = 2, EDGE_BOTTOM = 4, EDGE_TOP = 8 };
+constexpr int RESIZE_GRAB   = 4;   // screen px outside the frame that still grab its edge
+constexpr int RESIZE_CORNER = 14;  // screen px from a corner that grab both its edges
 
 enum class Part { None, Title, Body, Border };
-struct Hit { int index = -1; Part part = Part::None; };
+// `edges`: on the border of a resizable window (Tileset or TileMap), the top edge of its title
+// bar, or just outside the frame, the edges a drag from there resizes; 0 elsewhere (the rest of
+// the title bar moves the window instead).
+struct Hit { int index = -1; Part part = Part::None; int edges = 0; };
+
+// Whether window `t` can be resized by dragging its frame.
+inline bool resizable(const Tileset& t) { return t.paintable() || t.isMap(); }
 
 // Topmost tileset window under screen point (sx, sy), and which part of it was hit.
 Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, int sy);

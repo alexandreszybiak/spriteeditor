@@ -13,18 +13,52 @@ SDL_Rect worldRect(const Camera& cam, int wx, int wy, int ww, int wh) {
 }
 
 TilesetLayout layoutOf(const Camera& cam, const Tileset& t) {
+    return layoutOf(cam, t.x, t.y, t.w, t.h);
+}
+
+TilesetLayout layoutOf(const Camera& cam, int wx, int wy, int ww, int wh) {
     TilesetLayout l;
-    l.body  = worldRect(cam, t.x, t.y, t.w, t.h);
+    l.body  = worldRect(cam, wx, wy, ww, wh);
     l.frame = {l.body.x - FRAME_BORDER, l.body.y - TITLE_H,
                l.body.w + 2 * FRAME_BORDER, l.body.h + TITLE_H + FRAME_BORDER};
     l.title = {l.frame.x, l.frame.y, l.frame.w, TITLE_H};
     return l;
 }
 
+// The edges of window layout `l` that screen point (sx, sy) grabs: its left, right or bottom
+// border (the side borders below the title bar), the top FRAME_BORDER px of its title bar, or up
+// to RESIZE_GRAB px outside the frame; near a corner, both of its edges.
+static int edgesAt(const TilesetLayout& l, int sx, int sy) {
+    const SDL_Rect& f = l.frame;
+    if (sx < f.x - RESIZE_GRAB || sx >= f.x + f.w + RESIZE_GRAB ||
+        sy < f.y - RESIZE_GRAB || sy >= f.y + f.h + RESIZE_GRAB) return 0;
+    const bool besideFrame = sx < f.x || sx >= f.x + f.w;
+    int edges = 0;
+    if (sy < f.y + FRAME_BORDER) edges |= EDGE_TOP;
+    if (sy >= l.body.y || besideFrame) {  // the rest of the title bar moves the window
+        if (sx < l.body.x) edges |= EDGE_LEFT;
+        if (sx >= l.body.x + l.body.w) edges |= EDGE_RIGHT;
+    }
+    if (sy >= l.body.y + l.body.h) edges |= EDGE_BOTTOM;
+    if (!edges) return 0;  // over the canvas or the title bar
+    // Near a corner, both of its edges.
+    if (edges & (EDGE_TOP | EDGE_BOTTOM)) {
+        if (sx < f.x + RESIZE_CORNER) edges |= EDGE_LEFT;
+        if (sx >= f.x + f.w - RESIZE_CORNER) edges |= EDGE_RIGHT;
+    }
+    if (edges & (EDGE_LEFT | EDGE_RIGHT)) {
+        if (sy < f.y + RESIZE_CORNER) edges |= EDGE_TOP;
+        if (sy >= f.y + f.h - RESIZE_CORNER) edges |= EDGE_BOTTOM;
+    }
+    return edges;
+}
+
 Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, int sy) {
     SDL_Point p{sx, sy};
     for (int i = (int)sets.size() - 1; i >= 0; --i) {
         TilesetLayout l = layoutOf(cam, sets[i]);
+        const int edges = resizable(sets[i]) ? edgesAt(l, sx, sy) : 0;
+        if (edges) return {i, Part::Border, edges};  // also the title bar's top edge
         if (!SDL_PointInRect(&p, &l.frame)) continue;
         if (SDL_PointInRect(&p, &l.title)) return {i, Part::Title};
         if (SDL_PointInRect(&p, &l.body))  return {i, Part::Body};

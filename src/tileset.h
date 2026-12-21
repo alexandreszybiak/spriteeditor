@@ -147,3 +147,28 @@ void deleteWindow(std::vector<Tileset>& sets, int index);
 // Index of the topmost window with a non-transparent content pixel at world pixel (wx, wy),
 // or -1. Transparent pixels and empty cells let the windows underneath be picked.
 int pickWindow(const std::vector<Tileset>& sets, int wx, int wy);
+
+// Resizing a Tileset or TileMap to `cols` x `rows` tiles with its top-left corner at world (x, y),
+// which must lie a whole number of its tiles away from where it is. Content keeps its place in
+// the world: what falls outside the new size is cropped, new space is transparent / empty.
+
+// The index tile `index` of a tileset gets when it goes from oldCols x oldRows tiles to newCols x
+// newRows, its top-left tile moving by (dCol, dRow) tiles; EMPTY_TILE if that tile is cropped
+// (or `index` was not a tile of it).
+int remapTileIndex(int index, int oldCols, int oldRows, int dCol, int dRow, int newCols, int newRows);
+
+// What a resize would lose. `tiles`: for a tileset, cropped tiles that have a non-transparent
+// pixel; for a tilemap, cropped cells that show a tile. `cells`: for a tileset, the cells of the
+// tilemaps and the frames of the animation viewers using it that show a cropped tile (they
+// become empty).
+struct ResizeLoss {
+    int tiles = 0, cells = 0;
+    bool any() const { return tiles > 0 || cells > 0; }
+};
+ResizeLoss resizeLoss(const std::vector<Tileset>& sets, int index, int x, int y, int cols, int rows);
+
+// Resize window `index` (a Tileset or TileMap). A tileset gets a new texture, and the tilemaps and
+// viewers using it are remapped so they keep showing the same tiles. False (and unchanged) if it
+// cannot be resized or SDL fails.
+bool resizeWindow(SDL_Renderer* r, std::vector<Tileset>& sets, int index, int x, int y,
+                  int cols, int rows);

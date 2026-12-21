@@ -188,3 +188,88 @@ int pickWindow(const std::vector<Tileset>& sets, int wx, int wy) {
     }
     return -1;
 }
+
+int remapTileIndex(int index, int oldCols, int oldRows, int dCol, int dRow, int newCols, int newRows) {
+    if (index < 0 || index >= oldCols * oldRows) return Tileset::EMPTY_TILE;
+    int col = index % oldCols - dCol, row = index / oldCols - dRow;
+    if (col < 0 || row < 0 || col >= newCols || row >= newRows) return Tileset::EMPTY_TILE;
+    return row * newCols + col;
+}
+
+// The cells (or frames) of a tilemap (or animation viewer) using a tileset.
+static const std::vector<int>& usedTiles(const Tileset& u) { return u.isMap() ? u.tiles : u.frames; }
+static std::vector<int>& usedTiles(Tileset& u) { return u.isMap() ? u.tiles : u.frames; }
+
+ResizeLoss resizeLoss(const std::vector<Tileset>& sets, int index, int x, int y, int cols, int rows) {
+    const Tileset& t = sets[index];
+    ResizeLoss loss;
+    const int dCol = (x - t.x) / t.tile, dRow = (y - t.y) / t.tile;
+    for (int row = 0; row < t.rows(); ++row)
+        for (int col = 0; col < t.cols(); ++col) {
+            int nc = col - dCol, nr = row - dRow;
+            if (nc >= 0 && nr >= 0 && nc < cols && nr < rows) continue;  // kept
+            if (t.isMap()) {
+                if (t.tiles[(size_t)row * t.cols() + col] != Tileset::EMPTY_TILE) ++loss.tiles;
+            } else if (t.paintable()) {
+                bool opaque = false;
+                for (int py = 0; py < t.tile && !opaque; ++py)
+                    for (int px = 0; px < t.tile && !opaque; ++px)
+                        opaque = t.pixels[(size_t)(row * t.tile + py) * t.w + col * t.tile + px].a > 0;
+                if (opaque) ++loss.tiles;
+            }
+        }
+    if (t.paintable())
+        for (const Tileset& u : sets)
+            if (!u.paintable() && u.tilesetId == t.id)
+                for (int i : usedTiles(u))
+                    if (i >= 0 && i < t.tileCount() &&
+                        remapTileIndex(i, t.cols(), t.rows(), dCol, dRow, cols, rows) == Tileset::EMPTY_TILE)
+                        ++loss.cells;
+    return loss;
+}
+
+bool resizeWindow(SDL_Renderer* r, std::vector<Tileset>& sets, int index, int x, int y,
+                  int cols, int rows) {
+    Tileset& t = sets[index];
+    if (cols < 1 || rows < 1 || (!t.paintable() && !t.isMap())) return false;
+    const int dCol = (x - t.x) / t.tile, dRow = (y - t.y) / t.tile;
+    const int oldCols = t.cols(), oldRows = t.rows();
+    const int nw = cols * t.tile, nh = rows * t.tile;
+    if (t.paintable()) {
+        // Copy the pixels that stay, at their new place in the texture.
+        std::vector<SDL_Color> pixels((size_t)nw * nh, SDL_Color{0, 0, 0, 0});
+        for (int py = 0; py < nh; ++py) {
+            int oy = py + (y - t.y);
+            if (oy < 0 || oy >= t.h) continue;
+            for (int px = 0; px < nw; ++px) {
+                int ox = px + (x - t.x);
+                if (ox >= 0 && ox < t.w) pixels[(size_t)py * nw + px] = t.pixels[(size_t)oy * t.w + ox];
+            }
+        }
+        SDL_Texture* oldTex = t.tex;
+        const int ow = t.w, oh = t.h;
+        t.w = nw; t.h = nh;
+        if (!createTexture(r, t)) {
+            t.w = ow; t.h = oh; t.tex = oldTex;
+            return false;
+        }
+        SDL_DestroyTexture(oldTex);
+        t.pixels.swap(pixels);
+        for (Tileset& u : sets)  // keep tilemaps and viewers showing the same tiles
+            if (!u.paintable() && u.tilesetId == t.id)
+                for (int& i : usedTiles(u))
+                    i = remapTileIndex(i, oldCols, oldRows, dCol, dRow, cols, rows);
+    } else {
+        std::vector<int> cells((size_t)cols * rows, Tileset::EMPTY_TILE);
+        for (int row = 0; row < rows; ++row)
+            for (int col = 0; col < cols; ++col) {
+                int oc = col + dCol, orow = row + dRow;
+                if (oc >= 0 && orow >= 0 && oc < oldCols && orow < oldRows)
+                    cells[(size_t)row * cols + col] = t.tiles[(size_t)orow * oldCols + oc];
+            }
+        t.tiles.swap(cells);
+        t.w = nw; t.h = nh;
+    }
+    t.x = x; t.y = y;
+    return true;
+}

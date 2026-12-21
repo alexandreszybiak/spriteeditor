@@ -20,6 +20,14 @@
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
 //            on transparent pixels go through to the windows underneath, on nothing deselect.
 //            With any tool, a left-click on a window's frame (title bar or border) selects it
+//   Resize:  with any tool, left-drag the left, right or bottom border of a tileset or tilemap,
+//            or the top edge of its title bar (or just outside the frame; near a corner, both
+//            edges) to resize it by whole tiles; the rest of the title bar still moves it.
+//            Its content stays in place in the world: what falls outside is cropped (shown in
+//            red while dragging), new space is empty. Esc cancels the drag. If anything would be
+//            lost (tiles with pixels, cells showing a tile, or tilemap cells / viewer frames
+//            showing a cropped tileset tile) a dialog asks first (Enter: resize, Esc: cancel).
+//            Tilemaps and viewers keep showing the same tiles of a resized tileset
 //   Grid:    steps by the selected window's tile size (16 with nothing selected)
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
@@ -97,6 +105,18 @@ int main(int, char**) {
     SDL_Cursor* brushCursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
     SDL_Cursor* grabCursor  = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
     SDL_Cursor* noCursor    = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NO);
+    SDL_Cursor* sizeWECursor   = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEWE);
+    SDL_Cursor* sizeNSCursor   = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENS);
+    SDL_Cursor* sizeNWSECursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENWSE);
+    SDL_Cursor* sizeNESWCursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENESW);
+    // The cursor for resizing by `edges` (Edge bits).
+    auto resizeCursor = [&](int edges) {
+        const bool vertical = edges & (EDGE_TOP | EDGE_BOTTOM);
+        const bool horizontal = edges & (EDGE_LEFT | EDGE_RIGHT);
+        if (vertical && horizontal)  // a corner: top-left and bottom-right share a diagonal
+            return !(edges & EDGE_TOP) == !(edges & EDGE_LEFT) ? sizeNWSECursor : sizeNESWCursor;
+        return vertical ? sizeNSCursor : sizeWECursor;
+    };
     SDL_Cursor* curCursor   = arrowCursor;
 
     int w, h;
@@ -135,6 +155,7 @@ int main(int, char**) {
     NewTilesetDialog dialog;
     NewTileMapDialog mapDialog;
     DeleteDialog delDialog;
+    ResizeDialog resizeDialog;
     QuitDialog quitDialog;
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
@@ -197,6 +218,12 @@ int main(int, char**) {
     int dragTarget = -1;           // tileset being moved by its title bar, -1 if none
     int dragTileX = 0, dragTileY = 0;    // its world position when the drag (re)started
     int dragMouseX = 0, dragMouseY = 0;  // mouse screen position at that moment
+    // Resizing window `resizeTarget` (-1 if none) by dragging the edges `resizeEdges` of its frame:
+    // the world distance from the mouse to the edges grabbed, and the size the drag proposes
+    // (top-left corner in world pixels, size in tiles), applied on release.
+    int resizeTarget = -1, resizeEdges = 0;
+    float resizeGrabX = 0, resizeGrabY = 0;
+    int resizeX = 0, resizeY = 0, resizeCols = 0, resizeRows = 0;
     float wheelAccum = 0;          // collects fractional (touchpad) scrolling until a full step
     Uint64 last = SDL_GetPerformanceCounter();
 
@@ -215,6 +242,7 @@ int main(int, char**) {
         if (!findTileset(tilesets, pickTileset)) { pickTileset = 0; pickTile = -1; }
         paintTarget = -1;  // indices shifted: end any stroke or drag
         dragTarget = -1;
+        resizeTarget = -1;
         layers.cancelPress();
         layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
     };
@@ -233,9 +261,11 @@ int main(int, char**) {
         if (layers.renaming) layers.endRename(tilesets, true);  // keep a name being typed
         if (projectSnapshot(tilesets) == savedSnapshot) { running = false; return; }
         dialog.close(); mapDialog.close(); delDialog.close();  // one dialog at a time
+        resizeDialog.close();
         menu.open = false;
         paintTarget = -1;
         dragTarget = -1;
+        resizeTarget = -1;
         quitDialog.show();
     };
 
@@ -297,6 +327,72 @@ int main(int, char**) {
         dragTileX = tilesets[dragTarget].x;
         dragTileY = tilesets[dragTarget].y;
         dragMouseX = sx; dragMouseY = sy;
+    };
+
+    // Start resizing window `index` by its `edges`, grabbed at screen point (sx, sy).
+    auto beginResize = [&](int index, int edges, int sx, int sy) {
+        const Tileset& t = tilesets[index];
+        resizeTarget = index;
+        resizeEdges = edges;
+        resizeX = t.x; resizeY = t.y; resizeCols = t.cols(); resizeRows = t.rows();
+        float edgeX = (edges & EDGE_LEFT) ? (float)t.x : (float)(t.x + t.w);
+        resizeGrabX = edgeX - cam.toWorldX((float)sx);
+        float edgeY = (edges & EDGE_TOP) ? (float)t.y : (float)(t.y + t.h);
+        resizeGrabY = edgeY - cam.toWorldY((float)sy);
+    };
+    // Follow the mouse at screen point (sx, sy): the edges grabbed go to the nearest tile
+    // boundary, keeping the window 1 tile to its maximum size per side.
+    auto updateResize = [&](int sx, int sy) {
+        const Tileset& t = tilesets[resizeTarget];
+        int maxTiles = t.paintable() ? SDL_min(MAX_TILES, MAX_TILESET_PX / t.tile) : MAX_TILES;
+        float ex = cam.toWorldX((float)sx) + resizeGrabX;  // where the edges grabbed would go
+        float ey = cam.toWorldY((float)sy) + resizeGrabY;
+        // Tiles from the window's top-left corner to the edge, rounded to the nearest.
+        auto tilesTo = [&](float e, int origin) { return (int)std::lround((e - origin) / t.tile); };
+        if (resizeEdges & EDGE_RIGHT) {
+            resizeCols = SDL_clamp(tilesTo(ex, t.x), 1, maxTiles);
+            resizeX = t.x;
+        } else if (resizeEdges & EDGE_LEFT) {  // the right edge stays where it is
+            resizeCols = SDL_clamp(t.cols() - tilesTo(ex, t.x), 1, maxTiles);
+            resizeX = t.x + t.w - resizeCols * t.tile;
+        }
+        if (resizeEdges & EDGE_BOTTOM) {
+            resizeRows = SDL_clamp(tilesTo(ey, t.y), 1, maxTiles);
+            resizeY = t.y;
+        } else if (resizeEdges & EDGE_TOP) {  // the bottom edge stays where it is
+            resizeRows = SDL_clamp(t.rows() - tilesTo(ey, t.y), 1, maxTiles);
+            resizeY = t.y + t.h - resizeRows * t.tile;
+        }
+    };
+    // Resize window `index`; a tileset's picked tile follows its tile.
+    auto applyResize = [&](int index, int x, int y, int cols, int rows) {
+        Tileset& t = tilesets[index];
+        const int oldCols = t.cols(), oldRows = t.rows();
+        const int dCol = (x - t.x) / t.tile, dRow = (y - t.y) / t.tile;
+        const bool picked = t.paintable() && t.id == pickTileset;
+        if (!resizeWindow(renderer, tilesets, index, x, y, cols, rows)) {
+            flashStatus("RESIZE FAILED", true);
+            return;
+        }
+        if (picked) {
+            pickTile = remapTileIndex(pickTile, oldCols, oldRows, dCol, dRow, cols, rows);
+            if (pickTile < 0) pickTileset = 0;
+        }
+    };
+    // Releasing the drag: resize at once, or ask first if content would be lost.
+    auto finishResize = [&] {
+        const int i = resizeTarget;
+        resizeTarget = -1;
+        const Tileset& t = tilesets[i];
+        if (resizeX == t.x && resizeY == t.y && resizeCols == t.cols() && resizeRows == t.rows())
+            return;  // unchanged
+        ResizeLoss loss = resizeLoss(tilesets, i, resizeX, resizeY, resizeCols, resizeRows);
+        if (loss.any()) {
+            menu.open = false;
+            resizeDialog.show(t, resizeX, resizeY, resizeCols, resizeRows, loss.tiles, loss.cells);
+        } else {
+            applyResize(i, resizeX, resizeY, resizeCols, resizeRows);
+        }
     };
 
     while (running) {
@@ -421,6 +517,35 @@ int main(int, char**) {
                 if (consumed) continue;
             }
 
+            if (resizeDialog.open) {  // modal too, same rules as above
+                using Action = ResizeDialog::Action;
+                Action act = Action::None;
+                bool consumed = true;
+                switch (e.type) {
+                case SDL_KEYDOWN:  // a held Enter, still repeating, must not confirm
+                    if (!e.key.repeat) act = resizeDialog.onKey(e.key.keysym.sym);
+                    break;
+                case SDL_TEXTINPUT:   break;
+                case SDL_MOUSEMOTION: resizeDialog.hover = resizeDialog.buttonAt(e.motion.x, e.motion.y, w, h); break;
+                case SDL_MOUSEWHEEL:  break;
+                case SDL_MOUSEBUTTONDOWN:
+                    if (e.button.button == SDL_BUTTON_LEFT)
+                        act = resizeDialog.onClick(e.button.x, e.button.y, w, h);
+                    break;
+                default: consumed = false; break;
+                }
+                if (act == Action::Resize) {
+                    Tileset::Kind kind = resizeDialog.map ? Tileset::Kind::TileMap : Tileset::Kind::Tileset;
+                    int i = findWindow(tilesets, WindowRef{kind, resizeDialog.id});
+                    if (i >= 0)
+                        applyResize(i, resizeDialog.x, resizeDialog.y, resizeDialog.cols, resizeDialog.rows);
+                    resizeDialog.close();
+                } else if (act == Action::Cancel) {
+                    resizeDialog.close();
+                }
+                if (consumed) continue;
+            }
+
             if (layers.renaming) {
                 // Renaming a layer takes the keyboard (Enter: save, Esc: cancel). A click
                 // anywhere saves, then goes on as usual. Key releases still go through below.
@@ -517,6 +642,10 @@ int main(int, char**) {
                     const bool onFrame = hit.part == Part::Title || hit.part == Part::Border;
                     if (onFrame)
                         selection = WindowRef{tilesets[hit.index].kind, tilesets[hit.index].id};
+                    if (hit.edges) {  // its border: resize it, with any tool
+                        beginResize(hit.index, hit.edges, mx, my);
+                        break;
+                    }
                     if (tool == Tool::Select && !onFrame) {
                         // Select by content pixels, through transparent ones; leaves the window
                         // order alone so a window underneath can be selected without raising it.
@@ -576,6 +705,7 @@ int main(int, char**) {
                     worldPixel(e.button.x, e.button.y, px, py);
                     menu.show(e.button.x, e.button.y, px, py, w, h);
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
+                    if (resizeTarget >= 0) finishResize();
                     paintTarget = -1;
                     dragTarget = -1;
                     layers.release(tilesets, e.button.y);
@@ -583,7 +713,7 @@ int main(int, char**) {
                 break;
 
             case SDL_MOUSEMOTION:
-                if (rightDown && !panButton && paintTarget < 0 && dragTarget < 0 &&
+                if (rightDown && !panButton && paintTarget < 0 && dragTarget < 0 && resizeTarget < 0 &&
                     (std::abs(e.motion.x - rightStartX) > DRAG_THRESHOLD ||
                      std::abs(e.motion.y - rightStartY) > DRAG_THRESHOLD)) {
                     panButton = SDL_BUTTON_RIGHT;
@@ -602,6 +732,8 @@ int main(int, char**) {
                     float ny = dragTileY + (e.motion.y - dragMouseY) / (float)cam.zoom;
                     t.x = (int)(std::round(nx / t.tile) * t.tile);
                     t.y = (int)(std::round(ny / t.tile) * t.tile);
+                } else if (resizeTarget >= 0) {
+                    updateResize(e.motion.x, e.motion.y);
                 } else if (paintTarget >= 0) {
                     int px, py;
                     worldPixel(e.motion.x, e.motion.y, px, py);
@@ -620,7 +752,7 @@ int main(int, char**) {
                 int mx, my;
                 SDL_GetMouseState(&mx, &my);
                 if (LayersPanel::contains(mx, w) && !menu.open && !panButton &&
-                    paintTarget < 0 && dragTarget < 0) {  // scroll the list instead of zooming
+                    paintTarget < 0 && dragTarget < 0 && resizeTarget < 0) {  // scroll the list, not zoom
                     int dy = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
                     layers.scrollBy(-dy, h, (int)tilesets.size());
                     break;
@@ -635,6 +767,7 @@ int main(int, char**) {
                     cam.zoomAt((float)mx, (float)my, steps);
                     if (paintTarget >= 0) worldPixel(mx, my, lastPx, lastPy);  // no stray line
                     if (dragTarget >= 0) anchorDrag(mx, my);  // old anchor was at the old zoom
+                    if (resizeTarget >= 0) updateResize(mx, my);  // the edge follows the mouse
                 }
                 break;
             }
@@ -643,6 +776,7 @@ int main(int, char**) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE:
                     if (menu.open) menu.open = false;
+                    else if (resizeTarget >= 0) resizeTarget = -1;  // cancel the resize drag
                     else requestQuit();
                     break;
                 case SDLK_SPACE:  spaceHeld = true; break;
@@ -713,8 +847,12 @@ int main(int, char**) {
 
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
-        const bool modal = dialog.open || mapDialog.open || delDialog.open || quitDialog.open;
-        if (modal) layers.cancelPress();  // the dialog takes the button release
+        const bool modal = dialog.open || mapDialog.open || delDialog.open || resizeDialog.open ||
+                           quitDialog.open;
+        if (modal) {  // the dialog takes the button release
+            layers.cancelPress();
+            resizeTarget = -1;
+        }
         // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
         float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
@@ -727,7 +865,7 @@ int main(int, char**) {
         SDL_GetMouseState(&mx, &my);
         worldPixel(mx, my, hoverPx, hoverPy);
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
-                    dragTarget < 0 && paintTarget < 0 && layers.pressed < 0;
+                    dragTarget < 0 && resizeTarget < 0 && paintTarget < 0 && layers.pressed < 0;
         bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
                       overViewerBar(mx, my);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
@@ -771,13 +909,16 @@ int main(int, char**) {
         bool offsetBlocked = aim && offsetTool && !offsetSet;  // not a tileset, or covered
         SDL_Cursor* want = layers.reordering ? grabCursor
                          : (panButton || spaceHeld || dragTarget >= 0) ? panCursor
+                         : resizeTarget >= 0 ? resizeCursor(resizeEdges)
+                         : hover.edges ? resizeCursor(hover.edges)
                          : hover.part == Part::Title ? grabCursor
                          : offsetSet && offsetShown >= 0 ? panCursor
                          : tileBlocked || paintBlocked || offsetBlocked ? noCursor
                          : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
         if (want != curCursor) { SDL_SetCursor(want); curCursor = want; }
         int activeFrame = dragTarget >= 0 ? dragTarget
-                        : hover.part == Part::Title ? hover.index : -1;
+                        : resizeTarget >= 0 ? resizeTarget
+                        : hover.part == Part::Title || hover.edges ? hover.index : -1;
 
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(renderer, 30, 30, 36, 255);
@@ -852,6 +993,49 @@ int main(int, char**) {
                 outlineWindow(selectHover, SDL_Color{255, 255, 255, 160}, 1);
             if (selIndex >= 0) outlineWindow(selIndex, SELECT_COLOR, 2);
         }
+        // Resize preview, while dragging an edge or asking about it: the cropped part of the
+        // canvas in red, the new frame outlined, and the new size in tiles.
+        auto drawResizePreview = [&](int index, int nx, int ny, int cols, int rows) {
+            const Tileset& t = tilesets[index];
+            const int nw = cols * t.tile, nh = rows * t.tile;
+            const int ax1 = t.x + t.w, ay1 = t.y + t.h, bx1 = nx + nw, by1 = ny + nh;
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 235, 60, 60, 110);
+            auto crop = [&](int x0, int y0, int x1, int y1) {
+                if (x1 <= x0 || y1 <= y0) return;
+                SDL_Rect rc = worldRect(cam, x0, y0, x1 - x0, y1 - y0);
+                SDL_RenderFillRect(renderer, &rc);
+            };
+            const int cx0 = SDL_max(nx, t.x), cx1 = SDL_min(bx1, ax1);  // columns both cover
+            crop(t.x, t.y, SDL_min(nx, ax1), ay1);                      // left of the new body
+            crop(SDL_max(bx1, t.x), t.y, ax1, ay1);                     // right of it
+            crop(cx0, t.y, cx1, SDL_min(ny, ay1));                      // above it
+            crop(cx0, SDL_max(by1, t.y), cx1, ay1);                     // below it
+            TilesetLayout l = layoutOf(cam, nx, ny, nw, nh);
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 220);
+            for (int k = 0; k < 2; ++k) {
+                SDL_Rect ring{l.frame.x - k, l.frame.y - k, l.frame.w + 2 * k, l.frame.h + 2 * k};
+                SDL_RenderDrawRect(renderer, &ring);
+            }
+            SDL_RenderDrawRect(renderer, &l.body);
+            char size[32];
+            std::snprintf(size, sizeof size, "%d x %d", cols, rows);
+            SDL_Rect tag{l.frame.x + l.frame.w + 6, l.frame.y + l.frame.h + 6,
+                         textWidth(size) + 12, TEXT_H + 12};
+            SDL_SetRenderDrawColor(renderer, 20, 20, 26, 220);
+            SDL_RenderFillRect(renderer, &tag);
+            SDL_SetRenderDrawColor(renderer, 240, 240, 245, 255);
+            drawText(renderer, size, tag.x + 6, tag.y + 6);
+        };
+        if (resizeTarget >= 0) {
+            drawResizePreview(resizeTarget, resizeX, resizeY, resizeCols, resizeRows);
+        } else if (resizeDialog.open) {
+            Tileset::Kind kind = resizeDialog.map ? Tileset::Kind::TileMap : Tileset::Kind::Tileset;
+            int i = findWindow(tilesets, WindowRef{kind, resizeDialog.id});
+            if (i >= 0)
+                drawResizePreview(i, resizeDialog.x, resizeDialog.y, resizeDialog.cols, resizeDialog.rows);
+        }
+
         TilesetLayout barLayout;
         int barViewer = viewerBar(barLayout);
         if (barViewer >= 0)
@@ -878,12 +1062,17 @@ int main(int, char**) {
         if (dialog.open) dialog.draw(renderer, w, h);
         if (mapDialog.open) mapDialog.draw(renderer, w, h);
         if (delDialog.open) delDialog.draw(renderer, w, h);
+        if (resizeDialog.open) resizeDialog.draw(renderer, w, h);
         if (quitDialog.open) quitDialog.draw(renderer, w, h);
         SDL_RenderPresent(renderer);
     }
 
     for (Tileset& t : tilesets) SDL_DestroyTexture(t.tex);
     quitText();
+    SDL_FreeCursor(sizeNESWCursor);
+    SDL_FreeCursor(sizeNWSECursor);
+    SDL_FreeCursor(sizeNSCursor);
+    SDL_FreeCursor(sizeWECursor);
     SDL_FreeCursor(noCursor);
     SDL_FreeCursor(grabCursor);
     SDL_FreeCursor(brushCursor);

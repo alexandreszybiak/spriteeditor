@@ -1,4 +1,5 @@
-// Modal dialogs: New Tileset, New TileMap / New AnimationViewer, Delete Tileset / TileMap, Quit.
+// Modal dialogs: New Tileset, New TileMap / New AnimationViewer, Delete Tileset / TileMap,
+// Resize Tileset / TileMap, Quit.
 #pragma once
 #include <SDL.h>
 #include <cstddef>
@@ -124,6 +125,36 @@ struct DeleteDialog {
     static Layout layout(int sw, int sh);
 
     void show(const std::vector<Tileset>& sets, int index);
+    void close() { open = false; }
+
+    Action onKey(SDL_Keycode key);
+    int buttonAt(int sx, int sy, int sw, int sh) const;
+    Action onClick(int sx, int sy, int sw, int sh);
+    void draw(SDL_Renderer* r, int sw, int sh) const;
+};
+
+// Modal "Resize Tileset" / "Resize TileMap" dialog: shown when a resize by the frame would crop
+// content (tiles with pixels, cells showing a tile, or tiles that tilemaps and viewers show).
+// Enter: resize, Esc: cancel.
+struct ResizeDialog {
+    enum class Action { None, Resize, Cancel };
+    enum Button { NO_BUTTON = -1, CONFIRM = 0, CANCEL = 1 };
+    // Layout, in screen pixels.
+    static constexpr int W = 560, PAD = 16, LINE_H = 28, BTN_W = 104, BTN_H = 32;
+
+    bool open = false;
+    bool map = false;            // resizes a tilemap rather than a tileset
+    int id = 0;                  // the id of the window to resize
+    std::string name;            // its name (taken when shown)
+    int oldCols = 0, oldRows = 0;
+    int x = 0, y = 0, cols = 0, rows = 0;  // the new top-left corner (world px) and size (tiles)
+    int lostTiles = 0, lostCells = 0;      // what is lost, as resizeLoss counts it
+    int hover = NO_BUTTON;
+
+    struct Layout { SDL_Rect box, title, line[3], button[2]; };
+    static Layout layout(int sw, int sh);
+
+    void show(const Tileset& t, int newX, int newY, int newCols, int newRows, int tiles, int cells);
     void close() { open = false; }
 
     Action onKey(SDL_Keycode key);

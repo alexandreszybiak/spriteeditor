@@ -482,6 +482,92 @@ void DeleteDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
 }
 
+// ---- ResizeDialog ----
+
+ResizeDialog::Layout ResizeDialog::layout(int sw, int sh) {
+    const int h = TITLE_H + PAD + 3 * LINE_H + PAD + BTN_H + PAD;
+    Layout l;
+    l.box   = {(sw - W) / 2, (sh - h) / 2, W, h};
+    l.title = {l.box.x, l.box.y, W, TITLE_H};
+    for (int i = 0; i < 3; ++i)
+        l.line[i] = {l.box.x + PAD, l.box.y + TITLE_H + PAD + i * LINE_H, W - 2 * PAD, LINE_H};
+    int by = l.box.y + h - PAD - BTN_H;
+    l.button[CANCEL]  = {l.box.x + W - PAD - BTN_W, by, BTN_W, BTN_H};
+    l.button[CONFIRM] = {l.button[CANCEL].x - 10 - BTN_W, by, BTN_W, BTN_H};
+    return l;
+}
+
+void ResizeDialog::show(const Tileset& t, int newX, int newY, int newCols, int newRows,
+                        int tiles, int cells) {
+    open = true;
+    hover = NO_BUTTON;
+    map = t.isMap();
+    id = t.id;
+    name = t.name;
+    oldCols = t.cols(); oldRows = t.rows();
+    x = newX; y = newY; cols = newCols; rows = newRows;
+    lostTiles = tiles; lostCells = cells;
+}
+
+ResizeDialog::Action ResizeDialog::onKey(SDL_Keycode key) {
+    switch (key) {
+    case SDLK_ESCAPE: return Action::Cancel;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return Action::Resize;
+    default:          return Action::None;
+    }
+}
+
+int ResizeDialog::buttonAt(int sx, int sy, int sw, int sh) const {
+    Layout l = layout(sw, sh);
+    SDL_Point p{sx, sy};
+    for (int b : {CONFIRM, CANCEL})
+        if (SDL_PointInRect(&p, &l.button[b])) return b;
+    return NO_BUTTON;
+}
+
+ResizeDialog::Action ResizeDialog::onClick(int sx, int sy, int sw, int sh) {
+    switch (buttonAt(sx, sy, sw, sh)) {
+    case CONFIRM: return Action::Resize;
+    case CANCEL:  return Action::Cancel;
+    default:      return Action::None;  // clicks elsewhere are ignored: the dialog is modal
+    }
+}
+
+void ResizeDialog::draw(SDL_Renderer* r, int sw, int sh) const {
+    const Layout l = layout(sw, sh);
+    drawDialogFrame(r, sw, sh, l.box, l.title, map ? "Resize TileMap" : "Resize Tileset");
+
+    char line[3][96];
+    std::snprintf(line[0], sizeof line[0], "Resize %s from %d x %d to %d x %d %s", name.c_str(),
+                  oldCols, oldRows, cols, rows, map ? "cells" : "tiles");
+    // What is lost, in red; what is not, in grey.
+    bool lost[3] = {false, lostTiles > 0, lostCells > 0};
+    if (map)
+        std::snprintf(line[1], sizeof line[1], "Clears %d cell%s that show a tile",
+                      lostTiles, lostTiles > 1 ? "s" : "");
+    else if (lostTiles > 0)
+        std::snprintf(line[1], sizeof line[1], "Crops %d tile%s that have pixels",
+                      lostTiles, lostTiles > 1 ? "s" : "");
+    else
+        std::snprintf(line[1], sizeof line[1], "The cropped tiles are empty");
+    if (map)
+        std::snprintf(line[2], sizeof line[2], "This cannot be undone");
+    else if (lostCells > 0)
+        std::snprintf(line[2], sizeof line[2], "Empties %d tilemap cell%s / viewer frame%s showing them",
+                      lostCells, lostCells > 1 ? "s" : "", lostCells > 1 ? "s" : "");
+    else
+        std::snprintf(line[2], sizeof line[2], "No tilemap or viewer shows the cropped tiles");
+    for (int i = 0; i < 3; ++i) {
+        if (i == 0)       SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+        else if (lost[i]) SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
+        else              SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
+        drawText(r, line[i], l.line[i].x, l.line[i].y + (LINE_H - TEXT_H) / 2);
+    }
+
+    drawButton(r, l.button[CONFIRM], "Resize", true, true, hover == CONFIRM);
+    drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
+}
+
 // ---- QuitDialog ----
 
 QuitDialog::Layout QuitDialog::layout(int sw, int sh) {
