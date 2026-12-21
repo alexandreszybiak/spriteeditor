@@ -20,6 +20,7 @@
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
 //            on transparent pixels go through to the windows underneath, on nothing deselect.
 //            With any tool, a left-click on a window's frame (title bar or border) selects it
+//   Grid:    steps by the selected window's tile size (16 with nothing selected)
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
 //            Drag a row up or down and drop it between two others to change the layer order.
@@ -568,11 +569,13 @@ int main(int, char**) {
                     cam.x -= e.motion.xrel / (float)cam.zoom;
                     cam.y -= e.motion.yrel / (float)cam.zoom;
                 } else if (dragTarget >= 0) {
-                    // Follow the mouse, snapping the corner to the grid so tiles stay aligned.
+                    // Follow the mouse, snapping the corner to multiples of the window's own tile
+                    // size (its tileset's, for a tilemap or viewer) so its cells line up.
+                    Tileset& t = tilesets[dragTarget];
                     float nx = dragTileX + (e.motion.x - dragMouseX) / (float)cam.zoom;
                     float ny = dragTileY + (e.motion.y - dragMouseY) / (float)cam.zoom;
-                    tilesets[dragTarget].x = (int)(std::round(nx / GRID_STEP) * GRID_STEP);
-                    tilesets[dragTarget].y = (int)(std::round(ny / GRID_STEP) * GRID_STEP);
+                    t.x = (int)(std::round(nx / t.tile) * t.tile);
+                    t.y = (int)(std::round(ny / t.tile) * t.tile);
                 } else if (paintTarget >= 0) {
                     int px, py;
                     worldPixel(e.motion.x, e.motion.y, px, py);
@@ -740,7 +743,10 @@ int main(int, char**) {
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(renderer, 30, 30, 36, 255);
         SDL_RenderClear(renderer);
-        if (showChrome) drawGrid(renderer, cam, w, h);
+        if (showChrome) {  // the grid steps by the selected window's tile size, if any
+            int sel = findWindow(tilesets, selection);
+            drawGrid(renderer, cam, w, h, sel >= 0 ? (float)tilesets[sel].tile : GRID_STEP);
+        }
         // Upload painted pixels first: tilemaps draw from these textures, maybe before the tileset.
         for (Tileset& t : tilesets)
             if (t.paintable() && t.dirty) {

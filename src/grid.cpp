@@ -13,9 +13,10 @@ static void lineColor(SDL_Renderer* r, long long index, bool vertical) {
     }
 }
 
-void drawGrid(SDL_Renderer* r, const Camera& cam, int w, int h) {
+void drawGrid(SDL_Renderer* r, const Camera& cam, int w, int h, float step) {
     // Fixed world spacing: lines stay put and simply spread apart as you zoom in.
-    const float step = GRID_STEP;
+    if (step < 1) step = GRID_STEP;
+    while (step * cam.zoom < 4) step *= 2;  // too dense to read: every other line
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
     long long first = (long long)std::floor(cam.x / step);
