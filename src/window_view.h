@@ -52,5 +52,7 @@ namespace ViewerBar {
 
 // Draw a window. For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).
 // Without `chrome`, only its pixels are drawn: no frame, title, shadow or tile grid.
+// `above` holds the screen frames of the `aboveCount` windows drawn on top of it: the parts of
+// its frame under them are drawn grey.
 void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Tileset* source,
-                 int sw, int sh, bool active, bool chrome);
+                 int sw, int sh, bool active, bool chrome, const SDL_Rect* above, int aboveCount);

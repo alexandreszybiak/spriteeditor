@@ -23,7 +23,8 @@ constexpr SDL_Color MAP_FRAME_COLOR        = { 50, 136,  72, 255};  // TileMap w
 constexpr SDL_Color MAP_FRAME_COLOR_ACTIVE = { 72, 176, 100, 255};
 constexpr SDL_Color ANIM_FRAME_COLOR        = {168,  52,  52, 255};  // AnimationViewer windows
 constexpr SDL_Color ANIM_FRAME_COLOR_ACTIVE = {214,  76,  76, 255};
-constexpr SDL_Color ERASE_COLOR        ={  0,   0,   0,   0};  // what the eraser paints
+constexpr SDL_Color COVERED_FRAME_COLOR = { 92,  92, 100, 255};  // frame parts under another window
+constexpr SDL_Color ERASE_COLOR       ={  0,   0,   0,   0};  // what the eraser paints
 constexpr SDL_Color SELECT_COLOR       = {255, 140, 220, 255};  // outline of the selected window
 constexpr SDL_Color TILE_PICK_COLOR    = {250, 200,  70, 255};  // outline of the picked tile
 

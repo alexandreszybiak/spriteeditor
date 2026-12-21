@@ -68,7 +68,7 @@ Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, int sy)
 }
 
 static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
-                      const Tileset* source, bool active) {
+                      const Tileset* source, bool active, const SDL_Rect* above, int aboveCount) {
     const SDL_Rect& dst = l.body;
     // Window frame: drop shadow, colored border with a thick title bar, title text. The body is
     // left unfilled so the background shows through it: the shadow only runs along the outside
@@ -92,6 +92,14 @@ static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
         {l.frame.x, dst.y + dst.h, l.frame.w, FRAME_BORDER},         // bottom
     };
     SDL_RenderFillRects(r, border, 4);
+    // The parts of the border under windows on top of this one are grey: they show through the
+    // canvases of those windows.
+    SDL_SetRenderDrawColor(r, COVERED_FRAME_COLOR.r, COVERED_FRAME_COLOR.g, COVERED_FRAME_COLOR.b, 255);
+    for (int k = 0; k < aboveCount; ++k)
+        for (const SDL_Rect& b : border) {
+            SDL_Rect covered;
+            if (SDL_IntersectRect(&b, &above[k], &covered)) SDL_RenderFillRect(r, &covered);
+        }
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);  // subtle highlight along the top edge
     SDL_RenderDrawLine(r, l.frame.x, l.frame.y, l.frame.x + l.frame.w - 1, l.frame.y);
 
@@ -106,13 +114,13 @@ static void drawFrame(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t,
 }
 
 void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Tileset* source,
-                 int sw, int sh, bool active, bool chrome) {
+                 int sw, int sh, bool active, bool chrome, const SDL_Rect* above, int aboveCount) {
     TilesetLayout l = layoutOf(cam, t);
     const SDL_Rect& dst = l.body;
     SDL_Rect screen{0, 0, sw, sh};
     if (!SDL_HasIntersection(&l.frame, &screen)) return;
 
-    if (chrome) drawFrame(r, l, t, source, active);
+    if (chrome) drawFrame(r, l, t, source, active, above, aboveCount);
 
     if (t.paintable()) {
         SDL_RenderCopy(r, t.tex, nullptr, &dst);

@@ -944,10 +944,14 @@ int main(int, char**) {
             }
         };
         const Tileset* pickSrc = pickTile >= 0 ? findTileset(tilesets, pickTileset) : nullptr;
-        for (int i = 0; i < (int)tilesets.size(); ++i) {
+        std::vector<SDL_Rect> frames;  // screen frames, back to front, to grey covered borders
+        for (const Tileset& t : tilesets) frames.push_back(layoutOf(cam, t).frame);
+        const int windowCount = (int)tilesets.size();
+        for (int i = 0; i < windowCount; ++i) {
             const Tileset& t = tilesets[i];
             const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
-            drawTileset(renderer, cam, t, source, w, h, i == activeFrame, showChrome);
+            drawTileset(renderer, cam, t, source, w, h, i == activeFrame, showChrome,
+                        frames.data() + i + 1, windowCount - i - 1);
             // With TileEdit, mark the picked tile in its tileset (drawn here so windows on top
             // still cover it).
             if (tileTool && &t == pickSrc)
