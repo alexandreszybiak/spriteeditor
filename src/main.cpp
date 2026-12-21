@@ -24,7 +24,7 @@
 //            viewer if any is playing, else plays them all
 //   Tools:   toolbox on the left edge; V: select / move, B: brush, E: eraser, T: tile edit, O: offset,
 //            F: paint bucket. The property bar along the top shows the current tool and its
-//            options
+//            options, kept between runs in %APPDATA%\SpriteEditor\settings.ini
 //   View:    G hides or shows the grids (world and tile), window frames and the
 //            selection outline, to see the pixels alone
 //   Select:  with select / move, left-click a window's title bar or its pixels to make it the
@@ -100,6 +100,7 @@
 #include "layers_panel.h"
 #include "menu.h"
 #include "save.h"
+#include "settings.h"
 #include "text.h"
 #include "tileset.h"
 #include "toolbox.h"
@@ -192,9 +193,11 @@ int main(int, char**) {
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
-    bool fillContiguous = true;  // Fill: only the connected area (property bar checkbox)
-    FillScope fillScope = FillScope::TileSet;  // Fill: what it may reach (property bar radio buttons)
-    bool moveSnap = true;  // Select / Move: windows move by whole tiles (property bar checkbox)
+    // Property bar options, kept in AppData between runs (saved whenever one changes).
+    const ToolSettings toolSettings = loadToolSettings();
+    bool fillContiguous = toolSettings.fillContiguous;  // Fill: only the connected area (checkbox)
+    FillScope fillScope = toolSettings.fillScope;  // Fill: what it may reach (radio buttons)
+    bool moveSnap = toolSettings.moveSnap;  // Select / Move: windows move by whole tiles (checkbox)
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
     int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
@@ -740,6 +743,7 @@ int main(int, char**) {
                     } else {
                         fillScope = (FillScope)(item - PropertyBar::ITEM_SCOPE);
                     }
+                    saveToolSettings(ToolSettings{fillContiguous, fillScope, moveSnap});
                     break;
                 }
                 if (LayersPanel::contains(mx, w)) {  // so does the layers panel
