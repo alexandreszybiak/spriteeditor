@@ -88,6 +88,12 @@ struct Tileset {
         }
     }
 
+    // Tileset: a copy of tile `index`'s pixels, row by row (tile * tile of them).
+    std::vector<SDL_Color> tilePixels(int index) const;
+    // Tileset: make tile `index` show `original` (as tilePixels gave it) shifted by (dx, dy)
+    // pixels, wrapping around within the tile: pixels pushed off one edge come back on the other.
+    void offsetTile(int index, const std::vector<SDL_Color>& original, int dx, int dy);
+
     // Tileset: paint a line of pixels between two world pixels.
     void line(int x0, int y0, int x1, int y1, SDL_Color c);
 

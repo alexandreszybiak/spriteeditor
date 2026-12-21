@@ -14,7 +14,7 @@
 //            frame shown), next frame (previous / next wrap around), + (adds an empty frame
 //            after the current one and shows it), and the frame counter. Previous, next and +
 //            stop playback
-//   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
+//   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit, O: offset
 //   View:    G hides or shows the grids (world and tile), window frames and the
 //            selection outline, to see the pixels alone
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
@@ -38,6 +38,9 @@
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it), or click an
 //            animation viewer that uses it to set its current frame to that tile
+//   Offset:  left-drag inside a tile of a tileset to shift that tile's pixels with the mouse,
+//            wrapping around within the tile; the rest of the tileset is untouched (same rule
+//            as Paint for which tileset it acts on)
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
 //            name, position, order) to
 //            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
@@ -155,21 +158,24 @@ int main(int, char**) {
     auto canPlaceOn = [&](const Tileset& t) {
         return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
     };
-    // Window a Brush / Eraser / TileEdit stroke starting at world pixel (wx, wy) acts on, given
-    // `hit`, the topmost window part under the mouse; -1 if none. The current layer, even where
-    // other windows cover it; else the window clicked, where no other window overlaps it and
-    // the tool has something to act on there (it then becomes the current layer).
+    // Window a Brush / Eraser / TileEdit / Offset stroke starting at world pixel (wx, wy) acts
+    // on, given `hit`, the topmost window part under the mouse; -1 if none. The current layer,
+    // even where other windows cover it; else the window clicked, where no other window overlaps
+    // it and the tool has something to act on there (it then becomes the current layer).
+    // Offset acts on tilesets only.
     auto strokeTarget = [&](int wx, int wy, Hit hit) {
         if (hit.part == Part::Title) return -1;
         int cur = findWindow(tilesets, selection);
         if (cur >= 0 && tilesets[cur].contains(wx, wy) &&
-            (tool != Tool::TileEdit || canPlaceOn(tilesets[cur])))
+            (tool != Tool::TileEdit || canPlaceOn(tilesets[cur])) &&
+            (tool != Tool::Offset || tilesets[cur].paintable()))
             return cur;
         int sole = soleWindowAt(wx, wy);
         if (sole < 0 || hit.index != sole || hit.part != Part::Body) return -1;
         const Tileset& t = tilesets[sole];
         int sx, sy;
         bool ok = tool == Tool::TileEdit ? canPlaceOn(t)
+                : tool == Tool::Offset   ? t.paintable()
                 : t.paintable() || t.sourcePixel(wx, wy, findTileset(tilesets, t.tilesetId), sx, sy);
         return ok ? sole : -1;
     };
@@ -182,6 +188,12 @@ int main(int, char**) {
     int rightStartX = 0, rightStartY = 0;
     int paintTarget = -1;          // tileset being painted, -1 if not painting
     int lastPx = 0, lastPy = 0;    // last painted world pixel
+    // Offset tool, while dragging in tileset `paintTarget`: the tile being shifted, the world
+    // pixel the drag started on, and the tile's pixels as they were then (the shift is always
+    // applied to these, so dragging back restores the tile exactly).
+    int offsetTile = -1;
+    int offsetStartX = 0, offsetStartY = 0;
+    std::vector<SDL_Color> offsetOriginal;
     int dragTarget = -1;           // tileset being moved by its title bar, -1 if none
     int dragTileX = 0, dragTileY = 0;    // its world position when the drag (re)started
     int dragMouseX = 0, dragMouseY = 0;  // mouse screen position at that moment
@@ -514,7 +526,8 @@ int main(int, char**) {
                         selection = i >= 0 ? WindowRef{tilesets[i].kind, tilesets[i].id} : WindowRef{};
                         break;
                     }
-                    if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::TileEdit) {
+                    if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::TileEdit ||
+                        tool == Tool::Offset) {
                         // Start a stroke on the current layer, or on a window it is allowed to
                         // switch to; the window stays where it is in the window order.
                         int px, py;
@@ -524,8 +537,13 @@ int main(int, char**) {
                             Tileset& t = tilesets[target];
                             selection = WindowRef{t.kind, t.id};
                             paintTarget = target;
-                            if (tool == Tool::TileEdit) t.lineCells(px, py, px, py, pickTile);
-                            else                        paintPixels(t, px, py, px, py);
+                            if (tool == Tool::Offset) {  // remember the tile as it is now
+                                offsetTile = t.tileIndexAt(px, py);
+                                offsetOriginal = t.tilePixels(offsetTile);
+                                offsetStartX = px; offsetStartY = py;
+                            }
+                            else if (tool == Tool::TileEdit) t.lineCells(px, py, px, py, pickTile);
+                            else                             paintPixels(t, px, py, px, py);
                             lastPx = px; lastPy = py;
                             break;
                         }
@@ -588,8 +606,10 @@ int main(int, char**) {
                     int px, py;
                     worldPixel(e.motion.x, e.motion.y, px, py);
                     Tileset& t = tilesets[paintTarget];
-                    if (tool == Tool::TileEdit) t.lineCells(lastPx, lastPy, px, py, pickTile);
-                    else                        paintPixels(t, lastPx, lastPy, px, py);
+                    if (tool == Tool::Offset)  // shift by the whole drag so far, in world pixels
+                        t.offsetTile(offsetTile, offsetOriginal, px - offsetStartX, py - offsetStartY);
+                    else if (tool == Tool::TileEdit) t.lineCells(lastPx, lastPy, px, py, pickTile);
+                    else                             paintPixels(t, lastPx, lastPy, px, py);
                     lastPx = px; lastPy = py;
                 }
                 layers.dragTo(e.motion.y);
@@ -630,6 +650,7 @@ int main(int, char**) {
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
+                case SDLK_o:      setTool(Tool::Offset); break;
                 case SDLK_g:      showChrome = !showChrome; break;
                 case SDLK_s:
                     if (e.key.keysym.mod & KMOD_CTRL) saveNow();
@@ -712,11 +733,13 @@ int main(int, char**) {
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         const bool tileTool = tool == Tool::TileEdit;
         const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser;
+        const bool offsetTool = tool == Tool::Offset;
         // The window whose canvas the tool would act on: the one being painted, or under an idle
-        // mouse (off title bars) the stroke target for brush / eraser / tile edit, else the
-        // topmost window.
+        // mouse (off title bars) the stroke target for brush / eraser / tile edit / offset, else
+        // the topmost window.
         bool canAim = idle && !overUI && hover.part != Part::Title;
-        int strokeIndex = canAim && (paintTool || tileTool) ? strokeTarget(hoverPx, hoverPy, hover) : -1;
+        int strokeIndex = canAim && (paintTool || tileTool || offsetTool)
+                        ? strokeTarget(hoverPx, hoverPy, hover) : -1;
         int aimIndex = paintTarget >= 0 ? paintTarget
                      : !canAim ? -1
                      : strokeIndex >= 0 ? strokeIndex
@@ -739,10 +762,18 @@ int main(int, char**) {
         bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
         bool placingTile = aim && tileTool && strokeAim && canPlaceOn(*aim);  // over a tilemap it can place on
         bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
+        // Offset: the tileset and tile being shifted, or that a drag from here would shift.
+        const bool offsetting = offsetTool && paintTarget >= 0 && offsetTile >= 0;
+        const Tileset* offsetSet = offsetting ? &tilesets[paintTarget]
+                                 : aim && offsetTool && strokeAim ? aim : nullptr;
+        int offsetShown = offsetting ? offsetTile
+                        : offsetSet ? offsetSet->tileIndexAt(hoverPx, hoverPy) : -1;
+        bool offsetBlocked = aim && offsetTool && !offsetSet;  // not a tileset, or covered
         SDL_Cursor* want = layers.reordering ? grabCursor
                          : (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : hover.part == Part::Title ? grabCursor
-                         : tileBlocked || paintBlocked ? noCursor
+                         : offsetSet && offsetShown >= 0 ? panCursor
+                         : tileBlocked || paintBlocked || offsetBlocked ? noCursor
                          : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
         if (want != curCursor) { SDL_SetCursor(want); curCursor = want; }
         int activeFrame = dragTarget >= 0 ? dragTarget
@@ -782,6 +813,12 @@ int main(int, char**) {
                 outlineTile(t, pickTile % t.cols(), pickTile / t.cols(), TILE_PICK_COLOR, 2);
         }
 
+        if (offsetSet && offsetShown >= 0) {  // the tile being shifted, or that a drag would shift
+            const Tileset& t = *offsetSet;
+            outlineTile(t, offsetShown % t.cols(), offsetShown / t.cols(),
+                        offsetting ? TILE_PICK_COLOR : SDL_Color{255, 255, 255, 200},
+                        offsetting ? 2 : 1);
+        }
         if (pickingTile) {  // the tile a click would pick
             int col, row;
             aim->cellAt(hoverPx, hoverPy, col, row);

@@ -8,13 +8,15 @@ struct Tileset;
 // transparent pixels to the windows underneath. Brush and Eraser paint pixels in a Tileset, or
 // through a TileMap into the Tileset tile under each of its cells.
 // TileEdit picks a tile in a Tileset, then paints cells of a TileMap that uses that Tileset with it.
-enum class Tool { Select, Brush, Eraser, TileEdit };
+// Offset (O) drags the pixels of one Tileset tile around, wrapping within that tile.
+enum class Tool { Select, Brush, Eraser, TileEdit, Offset };
 
 // Thin vertical toolbox along the left edge of the screen, one button per tool.
 struct Toolbox {
     static constexpr int W = 44, BTN = 36, GAP = 4;  // screen pixels
     static constexpr int ICON = 12, ICON_SCALE = 2;  // icons are ICON x ICON, each px drawn 2x2
-    static constexpr Tool TOOLS[] = {Tool::Select, Tool::Brush, Tool::Eraser, Tool::TileEdit};
+    static constexpr Tool TOOLS[] = {Tool::Select, Tool::Brush, Tool::Eraser, Tool::TileEdit,
+                                     Tool::Offset};
     static constexpr int COUNT = (int)(sizeof TOOLS / sizeof TOOLS[0]);
     // Icon bitmaps. '#': outline, 's': arrow fill, 'h': handle, 'c': current brush color,
     // 'w': eraser body, 'p': eraser tip, 't': picked tile, 'g': other tiles, '.': empty.
@@ -31,6 +33,9 @@ struct Toolbox {
         {"###########.", "#tttt#gggg#.", "#tttt#gggg#.", "#tttt#gggg#.",
          "#tttt#gggg#.", "###########.", "#gggg#tttt#.", "#gggg#tttt#.",
          "#gggg#tttt#.", "#gggg#tttt#.", "###########.", "............"},
+        {"gggggggggggg", "g....##....g", "g...####...g", "g....##....g",
+         "g.#..##..#.g", "g##########g", "g##########g", "g.#..##..#.g",
+         "g....##....g", "g...####...g", "g....##....g", "gggggggggggg"},
     };
 
     static bool contains(int sx) { return sx >= 0 && sx < W; }

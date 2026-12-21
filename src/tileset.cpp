@@ -50,6 +50,31 @@ void Tileset::set(int wx, int wy, SDL_Color c) {
     dirty = true;
 }
 
+std::vector<SDL_Color> Tileset::tilePixels(int index) const {
+    std::vector<SDL_Color> out;
+    if (!paintable() || index < 0 || index >= tileCount()) return out;
+    SDL_Rect r = tileRect(index);
+    out.reserve((size_t)tile * tile);
+    for (int ty = 0; ty < tile; ++ty)
+        for (int tx = 0; tx < tile; ++tx)
+            out.push_back(pixels[(size_t)(r.y + ty) * w + (r.x + tx)]);
+    return out;
+}
+
+void Tileset::offsetTile(int index, const std::vector<SDL_Color>& original, int dx, int dy) {
+    if (!paintable() || index < 0 || index >= tileCount() ||
+        original.size() != (size_t)tile * tile) return;
+    SDL_Rect r = tileRect(index);
+    dx = ((dx % tile) + tile) % tile;  // wrap into 0..tile-1, negatives included
+    dy = ((dy % tile) + tile) % tile;
+    for (int ty = 0; ty < tile; ++ty)
+        for (int tx = 0; tx < tile; ++tx) {
+            int nx = (tx + dx) % tile, ny = (ty + dy) % tile;
+            pixels[(size_t)(r.y + ny) * w + (r.x + nx)] = original[(size_t)ty * tile + tx];
+        }
+    dirty = true;
+}
+
 void Tileset::setCell(int col, int row, int index) {
     if (col < 0 || row < 0 || col >= cols() || row >= rows()) return;
     if (isMap()) tiles[(size_t)row * cols() + col] = index;
