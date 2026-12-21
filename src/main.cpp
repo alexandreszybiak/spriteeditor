@@ -16,12 +16,20 @@
 //            width and height in cells (type digits; Tab / click: next field)
 //            right-click > Add AnimationViewer, which asks for a tileset the same way; the viewer
 //            (red frame) is one tile of that tileset in size and shows the tile of its current
-//            frame. While selected, it shows a button bar under its frame, in the frame's color:
-//            previous frame, play (loops through the frames at ANIM_FPS), stop (stays on the
-//            frame shown), next frame (previous / next wrap around), + (adds an empty frame
-//            after the current one and shows it), and the frame counter. Previous, next and +
-//            stop playback. A tap of Space (pressed and released without panning) stops every
-//            viewer if any is playing, else plays them all
+//            frame. While selected, the details panel shows its buttons: previous frame, play
+//            (loops through the frames at ANIM_FPS), stop (stays on the frame shown), next frame
+//            (previous / next wrap around), + (adds an empty frame after the current one and
+//            shows it), and the frame counter. Previous, next and + stop playback. A tap of
+//            Space (pressed and released without panning) stops every viewer if any is
+//            playing, else plays them all
+//   Details: panel along the bottom edge, between the toolbox and the layers panel: the current
+//            selection's kind, name, size, tile size, position and the tileset it uses. For an
+//            animation viewer, its buttons (above) and a thumbnail of every frame with the
+//            tile index it shows under it ("-": empty); the mouse wheel scrolls them. Click a
+//            thumbnail to show that frame (stops playback). Click its index, or double-click
+//            the thumbnail, to type a tile index: digits (blank: empty frame; past the
+//            tileset's last tile: its last tile), Up/Down +-1, Enter or a click elsewhere
+//            saves, Tab / Shift+Tab saves and edits the next / previous frame, Esc cancels
 //   Tools:   toolbox on the left edge; V: select / move, B: brush, E: eraser, T: tile edit, O: offset,
 //            F: paint bucket. The property bar along the top shows the current tool and its
 //            options, kept between runs in %APPDATA%\SpriteEditor\settings.ini
@@ -74,8 +82,8 @@
 //            wrapping around within the tile; the rest of the tileset is untouched (same rule
 //            as Paint for which tileset it acts on)
 //   Undo:    Ctrl+Z takes back the last change to the windows (painting, filling, tiles placed,
-//            moving, resizing, adding, deleting, renaming, reordering, viewer frames added); a
-//            stroke or drag is one change. Ctrl+Y or Ctrl+Shift+Z redoes it. Up to MAX_UNDO
+//            moving, resizing, adding, deleting, renaming, reordering, viewer frames added or
+//            edited); a stroke or drag is one change. Ctrl+Y or Ctrl+Shift+Z redoes it. Up to MAX_UNDO
 //            changes; the view, selection, tools and colors are not undone
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
 //            name, position, order) to
@@ -94,6 +102,7 @@
 #include <vector>
 #include "camera.h"
 #include "config.h"
+#include "details_panel.h"
 #include "dialogs.h"
 #include "grid.h"
 #include "history.h"
@@ -185,6 +194,7 @@ int main(int, char**) {
     bool historyPending = false;  // a click or key may have changed the windows since the last commit
     ContextMenu menu;
     LayersPanel layers;
+    DetailsPanel details;  // along the bottom: the selection, and a viewer's frames
     NewTilesetDialog dialog;
     NewTileMapDialog mapDialog;
     DeleteDialog delDialog;
@@ -341,6 +351,7 @@ int main(int, char**) {
     // Esc or closing the window: quit at once if everything is saved, else ask first.
     auto requestQuit = [&] {
         if (layers.renaming) layers.endRename(tilesets, true);  // keep a name being typed
+        if (details.editing) details.endEdit(tilesets, true);  // and a tile index
         if (projectSnapshot(tilesets) == savedSnapshot) { running = false; return; }
         dialog.close(); mapDialog.close(); delDialog.close();  // one dialog at a time
         resizeDialog.close();
@@ -351,35 +362,19 @@ int main(int, char**) {
         quitDialog.show();
     };
 
-    // The selected AnimationViewer's button bar: its window index, with the window's layout in
-    // `l`, when shown (hidden with the frames by G); else -1.
-    auto viewerBar = [&](TilesetLayout& l) {
-        int i = findWindow(tilesets, selection);
-        if (!showChrome || i < 0 || !tilesets[i].isViewer()) return -1;
-        l = layoutOf(cam, tilesets[i]);
-        return i;
-    };
-    auto overViewerBar = [&](int sx, int sy) {
-        TilesetLayout l;
-        SDL_Point p{sx, sy};
-        int i = viewerBar(l);
-        if (i < 0) return false;
-        SDL_Rect b = ViewerBar::bar(l, tilesets[i]);
-        return (bool)SDL_PointInRect(&p, &b);
-    };
-    // A click on the bar's button `b`: play from the current frame, stop on it, step to the
-    // previous / next frame (wrapping around), or add an empty frame after the current one and
-    // show it. Stepping or adding stops playback, to show the frame chosen.
+    // A click on the details panel's viewer button `b`: play from the current frame, stop on it,
+    // step to the previous / next frame (wrapping around), or add an empty frame after the
+    // current one and show it. Stepping or adding stops playback, to show the frame chosen.
     auto viewerButton = [&](Tileset& v, int b) {
         const int n = (int)v.frames.size();
-        if (b == ViewerBar::PLAY) {
+        if (b == DetailsPanel::PLAY) {
             if (!v.playing) { v.playing = true; v.playClock = 0; }
             return;
         }
         v.playing = false;
-        if (b == ViewerBar::PREV) v.frame = (v.frame + n - 1) % n;
-        else if (b == ViewerBar::NEXT) v.frame = (v.frame + 1) % n;
-        else if (b == ViewerBar::ADD && n < MAX_FRAMES) {
+        if (b == DetailsPanel::PREV) v.frame = (v.frame + n - 1) % n;
+        else if (b == DetailsPanel::NEXT) v.frame = (v.frame + 1) % n;
+        else if (b == DetailsPanel::ADD && n < MAX_FRAMES) {
             v.frames.insert(v.frames.begin() + v.frame + 1, Tileset::EMPTY_TILE);
             ++v.frame;
         }
@@ -666,6 +661,35 @@ int main(int, char**) {
                 if (consumed) continue;
             }
 
+            if (details.editing) {
+                // Typing a frame's tile index in the details panel takes the keyboard, like
+                // renaming below (Enter: save, Esc: cancel, Tab / Shift+Tab: save and edit the
+                // next / previous frame, Up / Down: +-1). A click anywhere saves, then goes on.
+                bool consumed = true;
+                switch (e.type) {
+                case SDL_TEXTINPUT: details.onText(e.text.text); break;
+                case SDL_KEYDOWN:
+                    switch (e.key.keysym.sym) {
+                    case SDLK_RETURN: case SDLK_KP_ENTER: details.endEdit(tilesets, true); break;
+                    case SDLK_ESCAPE:    details.endEdit(tilesets, false); break;
+                    case SDLK_BACKSPACE: details.onBackspace(); break;
+                    case SDLK_TAB:
+                        details.editNext(tilesets, (e.key.keysym.mod & KMOD_SHIFT) ? -1 : 1);
+                        break;
+                    case SDLK_UP:   details.stepValue(tilesets, +1); break;
+                    case SDLK_DOWN: details.stepValue(tilesets, -1); break;
+                    default: break;
+                    }
+                    break;
+                case SDL_MOUSEBUTTONDOWN:
+                    details.endEdit(tilesets, true);
+                    consumed = false;
+                    break;
+                default: consumed = false; break;
+                }
+                if (consumed) continue;
+            }
+
             if (layers.renaming) {
                 // Renaming a layer takes the keyboard (Enter: save, Esc: cancel). A click
                 // anywhere saves, then goes on as usual. Key releases still go through below.
@@ -754,11 +778,20 @@ int main(int, char**) {
                     }
                     break;
                 }
-                if (overViewerBar(mx, my)) {  // and the viewer's button bar
-                    TilesetLayout l;
-                    int v = viewerBar(l);
-                    int b = ViewerBar::buttonAt(l, mx, my);
-                    if (e.button.button == SDL_BUTTON_LEFT && b >= 0) viewerButton(tilesets[v], b);
+                if (DetailsPanel::contains(mx, my, w, h)) {  // and the details panel
+                    int i = findWindow(tilesets, selection);
+                    if (e.button.button != SDL_BUTTON_LEFT || i < 0 || !tilesets[i].isViewer()) break;
+                    Tileset& v = tilesets[i];
+                    int b = DetailsPanel::buttonAt(mx, my, w, h);
+                    bool onLabel = false;
+                    int f = details.frameAt(mx, my, w, h, (int)v.frames.size(), onLabel);
+                    if (b >= 0) {
+                        viewerButton(v, b);
+                    } else if (f >= 0) {  // show that frame; its index or a double-click edits it
+                        v.playing = false;
+                        v.frame = f;
+                        if (onLabel || e.button.clicks >= 2) details.beginEdit(tilesets, i, f);
+                    }
                     break;
                 }
 
@@ -917,6 +950,16 @@ int main(int, char**) {
                     layers.scrollBy(-dy, h, (int)tilesets.size());
                     break;
                 }
+                if (DetailsPanel::contains(mx, my, w, h) && !menu.open && !panButton &&
+                    paintTarget < 0 && dragTarget < 0 && resizeTarget < 0) {  // scroll the frames
+                    int i = findWindow(tilesets, selection);
+                    int dy = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                    int dx = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.x : e.wheel.x;
+                    if (i >= 0 && tilesets[i].isViewer())
+                        details.scrollBy((dx - dy) * (DetailsPanel::THUMB + DetailsPanel::THUMB_GAP),
+                                         w, (int)tilesets[i].frames.size());
+                    break;
+                }
                 float notches = e.wheel.preciseY;
                 if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) notches = -notches;
                 wheelAccum += notches;
@@ -1028,13 +1071,14 @@ int main(int, char**) {
             resizeTarget = -1;
         }
         // Record a change once it is over: not during a stroke, drag, rename or dialog.
-        if (historyPending && !modal && !layers.renaming && paintTarget < 0 && dragTarget < 0 &&
-            resizeTarget < 0 && layers.pressed < 0) {
+        if (historyPending && !modal && !layers.renaming && !details.editing && paintTarget < 0 &&
+            dragTarget < 0 && resizeTarget < 0 && layers.pressed < 0) {
             history.commit(tilesets);
             historyPending = false;
         }
-        // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
-        float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
+        // Up/Down belong to the dialog and the tile index field; arrows type nothing while
+        // renaming, but still don't pan.
+        float pan = modal || layers.renaming || details.editing ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
         if (keys[SDL_SCANCODE_RIGHT]) cam.x += pan;
         if (keys[SDL_SCANCODE_UP])    cam.y -= pan;
@@ -1047,8 +1091,7 @@ int main(int, char**) {
         bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && resizeTarget < 0 && paintTarget < 0 && layers.pressed < 0;
         bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
-                      PropertyBar::contains(mx, my, w) ||
-                      overViewerBar(mx, my);
+                      PropertyBar::contains(mx, my, w) || DetailsPanel::contains(mx, my, w, h);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         const bool tileTool = tool == Tool::TileEdit;
         const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Fill;
@@ -1222,12 +1265,6 @@ int main(int, char**) {
                 drawResizePreview(i, resizeDialog.x, resizeDialog.y, resizeDialog.cols, resizeDialog.rows);
         }
 
-        TilesetLayout barLayout;
-        int barViewer = viewerBar(barLayout);
-        if (barViewer >= 0)
-            ViewerBar::draw(renderer, barLayout, tilesets[barViewer],
-                            idle ? ViewerBar::buttonAt(barLayout, mx, my) : -1);
-
         if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
             SDL_Color c = tool == Tool::Eraser ? SDL_Color{255, 255, 255, 255} : brushColor;
@@ -1245,6 +1282,7 @@ int main(int, char**) {
         int layerHover = !menu.open && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
         layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my);
+        details.draw(renderer, w, h, tilesets, selIndex, mx, my, idle);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile, status, statusError);
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);
