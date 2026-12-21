@@ -22,7 +22,7 @@ struct NewTilesetDialog {
     static constexpr int FIELD_W = 88, FIELD_H = 30, INFO_H = 24, BTN_W = 104, BTN_H = 32;
 
     bool open = false;
-    int wx = 0, wy = 0;  // world point where the new tileset's top-left corner goes
+    int wx = 0, wy = 0;  // world point clicked; the new tileset's corner snaps to its tile there
     char text[FIELDS][MAX_DIGITS + 1] = {"8", "4", "8"};  // kept between openings
     int focus = 0;
     bool replace = true;  // focused text is selected: the next digit typed replaces it
@@ -66,7 +66,7 @@ struct NewTileMapDialog {
 
     bool open = false;
     bool viewer = false;         // creates an AnimationViewer instead of a TileMap
-    int wx = 0, wy = 0;          // world point where the new window's top-left corner goes
+    int wx = 0, wy = 0;          // world point clicked; the new window's corner snaps to its tile there
     std::vector<Entry> entries;  // the tilesets, by id; taken when shown (the dialog is modal)
     int selected = -1;           // index into entries, -1 when there are none
     int scroll = 0;              // first visible entry

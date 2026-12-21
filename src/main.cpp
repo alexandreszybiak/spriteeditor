@@ -188,6 +188,13 @@ int main(int, char**) {
     float wheelAccum = 0;          // collects fractional (touchpad) scrolling until a full step
     Uint64 last = SDL_GetPerformanceCounter();
 
+    // World coordinate `v` moved down to a multiple of `tile`: a new window's corner goes on the
+    // corner of the tile-sized cell under the click, so its cells line up with others like it.
+    auto snapToTile = [](int v, int tile) {
+        if (tile <= 0) return v;
+        return (int)(std::floor(v / (float)tile) * tile);
+    };
+
     // Delete window `index` (a tileset with every window that uses it) and forget what pointed
     // at the deleted windows.
     auto removeWindow = [&](int index) {
@@ -331,8 +338,9 @@ int main(int, char**) {
                 default: consumed = false; break;
                 }
                 if (act == Action::Create) {
-                    if (createTileset(renderer, tilesets, nextTilesetId, dialog.wx, dialog.wy,
-                                      dialog.value(0), dialog.value(1), dialog.value(2)))
+                    int tile = dialog.value(0);
+                    if (createTileset(renderer, tilesets, nextTilesetId, snapToTile(dialog.wx, tile),
+                                      snapToTile(dialog.wy, tile), tile, dialog.value(1), dialog.value(2)))
                         ++nextTilesetId;
                     dialog.close();
                 } else if (act == Action::Cancel) {
@@ -360,11 +368,11 @@ int main(int, char**) {
                 }
                 if (act == Action::Create) {
                     const NewTileMapDialog::Entry& ts = mapDialog.chosen();
+                    int x = snapToTile(mapDialog.wx, ts.tile), y = snapToTile(mapDialog.wy, ts.tile);
                     if (mapDialog.viewer)
-                        createAnimationViewer(tilesets, nextViewerId++, mapDialog.wx, mapDialog.wy,
-                                              ts.id, ts.tile);
+                        createAnimationViewer(tilesets, nextViewerId++, x, y, ts.id, ts.tile);
                     else
-                        createTileMap(tilesets, nextTileMapId++, mapDialog.wx, mapDialog.wy, ts.id,
+                        createTileMap(tilesets, nextTileMapId++, x, y, ts.id,
                                       ts.tile, mapDialog.value(0), mapDialog.value(1));
                     mapDialog.close();
                 } else if (act == Action::Cancel) {
@@ -446,14 +454,14 @@ int main(int, char**) {
                 if (menu.open) {
                     // Any click while the menu is open is consumed: run the item or dismiss.
                     if (e.button.button == SDL_BUTTON_LEFT) {
-                        // New windows get their corner snapped to the grid under the click.
+                        // The dialogs keep the clicked world point; the new window's corner is
+                        // snapped to its tile size once that is known (see snapToTile).
                         int item = menu.itemAt(mx, my);
-                        int gx = (int)(std::floor(menu.wx / GRID_STEP) * GRID_STEP);
-                        int gy = (int)(std::floor(menu.wy / GRID_STEP) * GRID_STEP);
+                        int cx = (int)std::floor(menu.wx), cy = (int)std::floor(menu.wy);
                         if (item == 0)
-                            dialog.show(gx, gy);  // asks for the size; the dialog creates it
+                            dialog.show(cx, cy);  // asks for the size; the dialog creates it
                         else if (item == 1 || item == 2)  // asks for the tileset to use
-                            mapDialog.show(gx, gy, tilesets, item == 2);
+                            mapDialog.show(cx, cy, tilesets, item == 2);
                         menu.open = false;
                         break;
                     }
