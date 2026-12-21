@@ -17,7 +17,8 @@
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
 //            F2 renames the current selection in its row (Enter / click elsewhere: save,
 //            Esc: cancel; letters, digits, space and '-').
-//            Delete removes the current selection if it is a tilemap or animation viewer
+//            Delete removes the current selection. A tileset asks first (Enter / Delete: delete,
+//            Esc: cancel) and takes with it every tilemap and animation viewer that uses it
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
@@ -107,6 +108,7 @@ int main(int, char**) {
     LayersPanel layers;
     NewTilesetDialog dialog;
     NewTileMapDialog mapDialog;
+    DeleteTilesetDialog delDialog;
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
@@ -160,6 +162,17 @@ int main(int, char**) {
     int dragMouseX = 0, dragMouseY = 0;  // mouse screen position at that moment
     float wheelAccum = 0;          // collects fractional (touchpad) scrolling until a full step
     Uint64 last = SDL_GetPerformanceCounter();
+
+    // Delete window `index` (a tileset with every window that uses it) and forget what pointed
+    // at the deleted windows.
+    auto removeWindow = [&](int index) {
+        deleteWindow(tilesets, index);
+        if (findWindow(tilesets, selection) < 0) selection = WindowRef{};
+        if (!findTileset(tilesets, pickTileset)) { pickTileset = 0; pickTile = -1; }
+        paintTarget = -1;  // indices shifted: end any stroke or drag
+        dragTarget = -1;
+        layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
+    };
 
     // Switching tools ends the current stroke, so it never continues with another tool.
     auto setTool = [&](Tool t) { tool = t; paintTarget = -1; };
@@ -246,6 +259,33 @@ int main(int, char**) {
                     mapDialog.close();
                 } else if (act == Action::Cancel) {
                     mapDialog.close();
+                }
+                if (consumed) continue;
+            }
+
+            if (delDialog.open) {  // modal too, same rules as above
+                using Action = DeleteTilesetDialog::Action;
+                Action act = Action::None;
+                bool consumed = true;
+                switch (e.type) {
+                case SDL_KEYDOWN:  // a held Delete key, still repeating, must not confirm
+                    if (!e.key.repeat) act = delDialog.onKey(e.key.keysym.sym);
+                    break;
+                case SDL_TEXTINPUT:   break;
+                case SDL_MOUSEMOTION: delDialog.hover = delDialog.buttonAt(e.motion.x, e.motion.y, w, h); break;
+                case SDL_MOUSEWHEEL:  break;
+                case SDL_MOUSEBUTTONDOWN:
+                    if (e.button.button == SDL_BUTTON_LEFT)
+                        act = delDialog.onClick(e.button.x, e.button.y, w, h);
+                    break;
+                default: consumed = false; break;
+                }
+                if (act == Action::Delete) {
+                    int i = findWindow(tilesets, WindowRef{Tileset::Kind::Tileset, delDialog.tilesetId});
+                    if (i >= 0) removeWindow(i);
+                    delDialog.close();
+                } else if (act == Action::Cancel) {
+                    delDialog.close();
                 }
                 if (consumed) continue;
             }
@@ -472,14 +512,12 @@ int main(int, char**) {
                     }
                     break;
                 }
-                case SDLK_DELETE: {  // delete the current selection if it is a tilemap or viewer
+                case SDLK_DELETE: {  // delete the current selection; a tileset asks first
                     int i = findWindow(tilesets, selection);
-                    if (i < 0 || tilesets[i].paintable()) break;  // tilesets are not deleted
-                    tilesets.erase(tilesets.begin() + i);  // has no texture of its own
-                    selection = WindowRef{};
-                    paintTarget = -1;  // indices shifted: end any stroke or drag
-                    dragTarget = -1;
-                    layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
+                    if (i < 0) break;
+                    menu.open = false;
+                    if (tilesets[i].paintable()) delDialog.show(tilesets, i);
+                    else                         removeWindow(i);
                     break;
                 }
                 case SDLK_HOME:   cam.reset(w, h); break;
@@ -513,7 +551,7 @@ int main(int, char**) {
 
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
-        const bool modal = dialog.open || mapDialog.open;
+        const bool modal = dialog.open || mapDialog.open || delDialog.open;
         // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
         float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
         if (keys[SDL_SCANCODE_LEFT])  cam.x -= pan;
@@ -646,6 +684,7 @@ int main(int, char**) {
         if (menu.open) menu.draw(renderer);
         if (dialog.open) dialog.draw(renderer, w, h);
         if (mapDialog.open) mapDialog.draw(renderer, w, h);
+        if (delDialog.open) delDialog.draw(renderer, w, h);
         SDL_RenderPresent(renderer);
     }
 

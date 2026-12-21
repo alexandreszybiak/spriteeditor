@@ -400,3 +400,80 @@ void NewTileMapDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     drawButton(r, l.button[CREATE], "Create", true, ok, hover == CREATE);
     drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
 }
+
+// ---- DeleteTilesetDialog ----
+
+DeleteTilesetDialog::Layout DeleteTilesetDialog::layout(int sw, int sh) {
+    const int h = TITLE_H + PAD + 2 * LINE_H + PAD + BTN_H + PAD;
+    Layout l;
+    l.box   = {(sw - W) / 2, (sh - h) / 2, W, h};
+    l.title = {l.box.x, l.box.y, W, TITLE_H};
+    for (int i = 0; i < 2; ++i)
+        l.line[i] = {l.box.x + PAD, l.box.y + TITLE_H + PAD + i * LINE_H, W - 2 * PAD, LINE_H};
+    int by = l.box.y + h - PAD - BTN_H;
+    l.button[CANCEL]  = {l.box.x + W - PAD - BTN_W, by, BTN_W, BTN_H};
+    l.button[CONFIRM] = {l.button[CANCEL].x - 10 - BTN_W, by, BTN_W, BTN_H};
+    return l;
+}
+
+void DeleteTilesetDialog::show(const std::vector<Tileset>& sets, int index) {
+    open = true;
+    hover = NO_BUTTON;
+    tilesetId = sets[index].id;
+    name = sets[index].name;
+    maps = viewers = 0;
+    for (const Tileset& t : sets)
+        if (!t.paintable() && t.tilesetId == tilesetId) ++(t.isMap() ? maps : viewers);
+}
+
+DeleteTilesetDialog::Action DeleteTilesetDialog::onKey(SDL_Keycode key) {
+    switch (key) {
+    case SDLK_ESCAPE: return Action::Cancel;
+    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_DELETE: return Action::Delete;
+    default:          return Action::None;
+    }
+}
+
+int DeleteTilesetDialog::buttonAt(int sx, int sy, int sw, int sh) const {
+    Layout l = layout(sw, sh);
+    SDL_Point p{sx, sy};
+    for (int b : {CONFIRM, CANCEL})
+        if (SDL_PointInRect(&p, &l.button[b])) return b;
+    return NO_BUTTON;
+}
+
+DeleteTilesetDialog::Action DeleteTilesetDialog::onClick(int sx, int sy, int sw, int sh) {
+    switch (buttonAt(sx, sy, sw, sh)) {
+    case CONFIRM: return Action::Delete;
+    case CANCEL:  return Action::Cancel;
+    default:      return Action::None;  // clicks elsewhere are ignored: the dialog is modal
+    }
+}
+
+void DeleteTilesetDialog::draw(SDL_Renderer* r, int sw, int sh) const {
+    const Layout l = layout(sw, sh);
+    const int textH = 7 * FONT_SCALE;
+    drawDialogFrame(r, sw, sh, l.box, l.title, "Delete Tileset");
+
+    std::string first = "Delete " + name;
+    SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    drawText(r, first.c_str(), l.line[0].x, l.line[0].y + (LINE_H - textH) / 2, FONT_SCALE);
+
+    // The windows that go with it, in red when there are any.
+    char also[64];
+    if (maps == 0 && viewers == 0)
+        std::snprintf(also, sizeof also, "No tilemap or viewer uses it");
+    else if (viewers == 0)
+        std::snprintf(also, sizeof also, "Also deletes %d tilemap%s", maps, maps > 1 ? "s" : "");
+    else if (maps == 0)
+        std::snprintf(also, sizeof also, "Also deletes %d viewer%s", viewers, viewers > 1 ? "s" : "");
+    else
+        std::snprintf(also, sizeof also, "Also deletes %d tilemap%s and %d viewer%s",
+                      maps, maps > 1 ? "s" : "", viewers, viewers > 1 ? "s" : "");
+    if (maps || viewers) SDL_SetRenderDrawColor(r, 235, 100, 100, 255);
+    else                 SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
+    drawText(r, also, l.line[1].x, l.line[1].y + (LINE_H - textH) / 2, FONT_SCALE);
+
+    drawButton(r, l.button[CONFIRM], "Delete", true, true, hover == CONFIRM);
+    drawButton(r, l.button[CANCEL], "Cancel", false, true, hover == CANCEL);
+}

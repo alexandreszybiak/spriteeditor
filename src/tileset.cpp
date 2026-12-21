@@ -1,5 +1,6 @@
 #include "tileset.h"
 #include "config.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -130,6 +131,19 @@ int findWindow(const std::vector<Tileset>& sets, WindowRef ref) {
     for (int i = 0; i < (int)sets.size(); ++i)
         if (sets[i].kind == ref.kind && sets[i].id == ref.id) return i;
     return -1;
+}
+
+void deleteWindow(std::vector<Tileset>& sets, int index) {
+    const Tileset::Kind kind = sets[index].kind;
+    const int id = sets[index].id;
+    auto gone = [&](const Tileset& t) {
+        if (kind == Tileset::Kind::Tileset)  // the tileset and every window that uses it
+            return t.paintable() ? t.id == id : t.tilesetId == id;
+        return t.kind == kind && t.id == id;
+    };
+    for (Tileset& t : sets)
+        if (gone(t) && t.tex) SDL_DestroyTexture(t.tex);
+    sets.erase(std::remove_if(sets.begin(), sets.end(), gone), sets.end());
 }
 
 int pickWindow(const std::vector<Tileset>& sets, int wx, int wy) {

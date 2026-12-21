@@ -1,4 +1,4 @@
-// Modal dialogs: New Tileset, and New TileMap / New AnimationViewer.
+// Modal dialogs: New Tileset, New TileMap / New AnimationViewer, and Delete Tileset.
 #pragma once
 #include <SDL.h>
 #include <cstddef>
@@ -102,5 +102,31 @@ struct NewTileMapDialog {
     int buttonAt(int sx, int sy, int sw, int sh) const;
     // `clicks` is SDL's click count: a double-click on an entry creates the tilemap.
     Action onClick(int sx, int sy, int sw, int sh, int clicks);
+    void draw(SDL_Renderer* r, int sw, int sh) const;
+};
+
+// Modal "Delete Tileset" dialog: asks before deleting a tileset and every tilemap and animation
+// viewer that uses it (Enter / Delete: delete, Esc: cancel).
+struct DeleteTilesetDialog {
+    enum class Action { None, Delete, Cancel };
+    enum Button { NO_BUTTON = -1, CONFIRM = 0, CANCEL = 1 };
+    // Layout, in screen pixels.
+    static constexpr int W = 520, PAD = 16, LINE_H = 28, BTN_W = 104, BTN_H = 32;
+
+    bool open = false;
+    int tilesetId = 0;      // the tileset to delete
+    std::string name;       // its name, and how many windows go with it; taken when shown
+    int maps = 0, viewers = 0;
+    int hover = NO_BUTTON;
+
+    struct Layout { SDL_Rect box, title, line[2], button[2]; };
+    static Layout layout(int sw, int sh);
+
+    void show(const std::vector<Tileset>& sets, int index);
+    void close() { open = false; }
+
+    Action onKey(SDL_Keycode key);
+    int buttonAt(int sx, int sy, int sw, int sh) const;
+    Action onClick(int sx, int sy, int sw, int sh);
     void draw(SDL_Renderer* r, int sw, int sh) const;
 };

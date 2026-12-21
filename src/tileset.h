@@ -116,6 +116,10 @@ struct WindowRef {
 // Index of the window `ref` names, or -1 if there is none.
 int findWindow(const std::vector<Tileset>& sets, WindowRef ref);
 
+// Remove window `index`. A tileset takes with it every tilemap and animation viewer that uses it.
+// Indices of the windows after it change.
+void deleteWindow(std::vector<Tileset>& sets, int index);
+
 // Index of the topmost window with a non-transparent content pixel at world pixel (wx, wy),
 // or -1. Transparent pixels and empty cells let the windows underneath be picked.
 int pickWindow(const std::vector<Tileset>& sets, int wx, int wy);
