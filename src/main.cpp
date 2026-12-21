@@ -16,7 +16,8 @@
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
 //            F2 renames the current selection in its row (Enter / click elsewhere: save,
-//            Esc: cancel; letters, digits, space and '-')
+//            Esc: cancel; letters, digits, space and '-').
+//            Delete removes the current selection if it is a tilemap or animation viewer
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
@@ -469,6 +470,16 @@ int main(int, char**) {
                         menu.open = false;
                         layers.beginRename(tilesets, i, h);
                     }
+                    break;
+                }
+                case SDLK_DELETE: {  // delete the current selection if it is a tilemap or viewer
+                    int i = findWindow(tilesets, selection);
+                    if (i < 0 || tilesets[i].paintable()) break;  // tilesets are not deleted
+                    tilesets.erase(tilesets.begin() + i);  // has no texture of its own
+                    selection = WindowRef{};
+                    paintTarget = -1;  // indices shifted: end any stroke or drag
+                    dragTarget = -1;
+                    layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
                     break;
                 }
                 case SDLK_HOME:   cam.reset(w, h); break;
