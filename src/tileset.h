@@ -99,13 +99,19 @@ struct Tileset {
 
     // Paint bucket. Tileset: from world pixel (wx, wy), give `c` to the pixels the same color
     // as that one: with `contiguous`, those connected to it through same-colored neighbors (up,
-    // down, left, right) within the tileset; otherwise every such pixel of the tileset. Fully
-    // transparent pixels all count as one color.
-    void fill(int wx, int wy, SDL_Color c, bool contiguous);
-    // TileMap / AnimationViewer: the same over the pixels it shows, painted into `source`, the
-    // tileset it uses (each pixel lands on the tile its cell shows; empty cells stop the fill).
-    // Colors are compared as they were before the fill, even where a tile is shown more than once.
-    void fillThrough(Tileset& source, int wx, int wy, SDL_Color c, bool contiguous) const;
+    // down, left, right); otherwise every such pixel. Within the tile under (wx, wy) with
+    // `oneTile`, else within the whole tileset. Fully transparent pixels all count as one color.
+    void fill(int wx, int wy, SDL_Color c, bool contiguous, bool oneTile);
+    // TileMap / AnimationViewer: the same over the pixels it shows (with `oneTile`, those of the
+    // cell under (wx, wy)), painted into `source`, the tileset it uses (each pixel lands on the
+    // tile its cell shows; empty cells stop the fill). Colors are compared as they were before
+    // the fill, even where a tile is shown more than once.
+    void fillThrough(Tileset& source, int wx, int wy, SDL_Color c, bool contiguous,
+                     bool oneTile) const;
+
+    // The color of the pixel this window shows at world pixel (wx, wy) (`source`: as for
+    // opaqueAt). False where it shows none.
+    bool colorAt(int wx, int wy, const Tileset* source, SDL_Color& out) const;
 
     // TileMap / AnimationViewer: set every cell on the line between the cells under two world
     // pixels to `index`.
@@ -135,6 +141,10 @@ void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tiles
 // of its own.
 void createAnimationViewer(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId,
                            int tile);
+
+// Paint bucket over every tileset: give `to` to all their pixels colored `from` (fully
+// transparent pixels all count as one color).
+void replaceColor(std::vector<Tileset>& sets, SDL_Color from, SDL_Color to);
 
 // The tileset with this id, or nullptr if there is none.
 const Tileset* findTileset(const std::vector<Tileset>& sets, int id);

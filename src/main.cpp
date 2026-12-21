@@ -53,9 +53,12 @@
 //   Fill:    left-click with the paint bucket gives the brush color to the pixels the same color
 //            as the one clicked (all fully transparent pixels count as one color): with
 //            Contiguous checked in the property bar (the default), those connected to it up,
-//            down, left or right; unchecked, every one of them in the window. Inside a tilemap
-//            it fills the pixels shown, painting the tiles under them (empty cells stop it).
-//            Same rule as Paint for which window it acts on
+//            down, left or right; unchecked, every one of them. The scope radio buttons say
+//            where: Tile, within the tile (or tilemap cell) clicked; TileSet (the default),
+//            within the window clicked; All, every pixel of that color in every tileset
+//            (Contiguous is then disabled). Inside a tilemap it fills the pixels shown, painting
+//            the tiles under them (empty cells stop it). Same rule as Paint for which window it
+//            acts on
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it), or click an
@@ -183,6 +186,7 @@ int main(int, char**) {
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
     bool fillContiguous = true;  // Fill: only the connected area (property bar checkbox)
+    FillScope fillScope = FillScope::TileSet;  // Fill: what it may reach (property bar radio buttons)
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
     int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
@@ -702,10 +706,13 @@ int main(int, char**) {
                     break;
                 }
                 if (PropertyBar::contains(mx, my, w)) {  // so does the property bar
-                    SDL_Rect cb = PropertyBar::contiguousBox(tool);
-                    SDL_Point p{mx, my};
-                    if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&p, &cb))
-                        fillContiguous = !fillContiguous;
+                    int item = PropertyBar::itemAt(tool, mx, my);
+                    if (e.button.button != SDL_BUTTON_LEFT || item < 0) break;
+                    if (item == PropertyBar::ITEM_CONTIGUOUS) {
+                        if (fillScope != FillScope::All) fillContiguous = !fillContiguous;
+                    } else {
+                        fillScope = (FillScope)(item - PropertyBar::ITEM_SCOPE);
+                    }
                     break;
                 }
                 if (LayersPanel::contains(mx, w)) {  // so does the layers panel
@@ -760,10 +767,17 @@ int main(int, char**) {
                         if (target >= 0 && tool == Tool::Fill) {  // a single click, no stroke
                             Tileset& t = tilesets[target];
                             selection = WindowRef{t.kind, t.id};
-                            if (t.paintable())
-                                t.fill(px, py, brushColor, fillContiguous);
-                            else if (Tileset* src = findTileset(tilesets, t.tilesetId))
-                                t.fillThrough(*src, px, py, brushColor, fillContiguous);
+                            Tileset* src = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
+                            const bool oneTile = fillScope == FillScope::Tile;
+                            SDL_Color from;
+                            if (fillScope == FillScope::All) {
+                                if (t.colorAt(px, py, src, from))
+                                    replaceColor(tilesets, from, brushColor);
+                            } else if (t.paintable()) {
+                                t.fill(px, py, brushColor, fillContiguous, oneTile);
+                            } else if (src) {
+                                t.fillThrough(*src, px, py, brushColor, fillContiguous, oneTile);
+                            }
                             break;
                         }
                         if (target >= 0) {
@@ -1180,10 +1194,8 @@ int main(int, char**) {
         int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
         int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
-        SDL_Rect contiguousBox = PropertyBar::contiguousBox(tool);
-        SDL_Point mouse{mx, my};
-        PropertyBar::draw(renderer, w, tool, fillContiguous,
-                          !menu.open && !modal && SDL_PointInRect(&mouse, &contiguousBox));
+        PropertyBar::draw(renderer, w, tool, fillContiguous, fillScope,
+                          !menu.open && !modal ? PropertyBar::itemAt(tool, mx, my) : -1);
         int layerHover = !menu.open && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
         layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my);

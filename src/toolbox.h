@@ -72,11 +72,21 @@ struct Toolbox {
                      SDL_Color brush);
 };
 
+// What the paint bucket may reach: the tile clicked, the window clicked (a tileset, or the
+// pixels a tilemap shows), or every tileset (all pixels of the clicked color, in all of them).
+enum class FillScope { Tile, TileSet, All };
+
 // Tool property bar along the top of the screen, between the toolbox and the layers panel: the
-// current tool's name, then its options (Fill: a Contiguous checkbox).
+// current tool's name, then its options (Fill: a Contiguous checkbox, disabled with the All
+// scope, and Tile / TileSet / All radio buttons for the scope).
 struct PropertyBar {
     static constexpr int H = 32, PAD = 10;  // screen pixels
-    static constexpr int BOX = TEXT_H + 2;  // checkbox size
+    static constexpr int BOX = TEXT_H + 2;  // checkbox and radio button size
+    static constexpr int SCOPE_COUNT = 3;
+    static constexpr const char* SCOPE_NAMES[SCOPE_COUNT] = {"Tile", "TileSet", "All"};
+    // Items of the bar, as itemAt returns them: the Contiguous checkbox, then the scope buttons
+    // (ITEM_SCOPE + (int)scope).
+    static constexpr int ITEM_CONTIGUOUS = 0, ITEM_SCOPE = 1;
 
     // The bar on a screen `sw` pixels wide.
     static SDL_Rect bar(int sw);
@@ -85,11 +95,14 @@ struct PropertyBar {
         SDL_Rect b = bar(sw);
         return SDL_PointInRect(&p, &b);
     }
-    // The Contiguous checkbox with its label (all of it clickable); empty for tools without it.
-    static SDL_Rect contiguousBox(Tool current);
+    // The item's clickable area (control and label); empty for tools without it.
+    static SDL_Rect itemRect(Tool current, int item);
+    // The item under screen (sx, sy), -1 if none.
+    static int itemAt(Tool current, int sx, int sy);
 
-    // `hoverContiguous`: the mouse is over the Contiguous checkbox.
-    static void draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, bool hoverContiguous);
+    // `hover`: the item under the mouse, -1 if none.
+    static void draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, FillScope scope,
+                     int hover);
 };
 
 // Top-left HUD (right of the toolbox, under the property bar): zoom level and the current brush

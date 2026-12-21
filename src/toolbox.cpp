@@ -105,14 +105,49 @@ static int optionsX(Tool current) {
            2 * PropertyBar::PAD + 1;
 }
 
-SDL_Rect PropertyBar::contiguousBox(Tool current) {
-    if (current != Tool::Fill) return SDL_Rect{0, 0, 0, 0};
-    int x = optionsX(current);
-    return SDL_Rect{x - 4, (H - BOX) / 2 - 4, BOX + 6 + textWidth(CONTIGUOUS) + 8, BOX + 8};
+// Clickable area of a control (checkbox or radio button) at x with its label.
+static SDL_Rect controlRect(int x, const char* label) {
+    using P = PropertyBar;
+    return SDL_Rect{x - 4, (P::H - P::BOX) / 2 - 4, P::BOX + 6 + textWidth(label) + 8, P::BOX + 8};
 }
 
-void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous,
-                       bool hoverContiguous) {
+SDL_Rect PropertyBar::itemRect(Tool current, int item) {
+    if (current != Tool::Fill || item < 0 || item >= ITEM_SCOPE + SCOPE_COUNT)
+        return SDL_Rect{0, 0, 0, 0};
+    SDL_Rect a = controlRect(optionsX(current), CONTIGUOUS);
+    if (item == ITEM_CONTIGUOUS) return a;
+    int x = a.x + a.w + 2 * PAD + 1 + 4;  // after a separator
+    for (int i = 0; i < item - ITEM_SCOPE; ++i) {
+        SDL_Rect s = controlRect(x, SCOPE_NAMES[i]);
+        x = s.x + s.w + 8 + 4;
+    }
+    return controlRect(x, SCOPE_NAMES[item - ITEM_SCOPE]);
+}
+
+int PropertyBar::itemAt(Tool current, int sx, int sy) {
+    SDL_Point p{sx, sy};
+    for (int i = 0; i < ITEM_SCOPE + SCOPE_COUNT; ++i) {
+        SDL_Rect a = itemRect(current, i);
+        if (SDL_PointInRect(&p, &a)) return i;
+    }
+    return -1;
+}
+
+// Filled disc of diameter d with top-left corner (x, y).
+static void fillDisc(SDL_Renderer* r, int x, int y, int d) {
+    const float c = (d - 1) / 2.0f, rad2 = d * d / 4.0f;
+    for (int j = 0; j < d; ++j) {
+        int x0 = -1, x1 = -1;
+        for (int i = 0; i < d; ++i) {
+            float dx = i - c, dy = j - c;
+            if (dx * dx + dy * dy <= rad2) { if (x0 < 0) x0 = i; x1 = i; }
+        }
+        if (x0 >= 0) SDL_RenderDrawLine(r, x + x0, y + j, x + x1, y + j);
+    }
+}
+
+void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, FillScope scope,
+                       int hover) {
     SDL_Rect b = bar(sw);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
@@ -128,25 +163,52 @@ void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous,
     SDL_RenderDrawLine(r, sepX, 6, sepX, H - 7);
 
     if (current == Tool::Fill) {
-        SDL_Rect area = contiguousBox(current);
-        if (hoverContiguous) {
+        // Contiguous means nothing when every tileset is filled: shown dimmed, unclickable.
+        const bool contiguousOn = scope != FillScope::All;
+        const Uint8 fg = contiguousOn ? 230 : 110;
+        SDL_Rect area = itemRect(current, ITEM_CONTIGUOUS);
+        if (hover == ITEM_CONTIGUOUS && contiguousOn) {
             SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
             SDL_RenderFillRect(r, &area);
         }
         SDL_Rect box{area.x + 4, (H - BOX) / 2, BOX, BOX};
         if (contiguous) {
-            SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+            if (contiguousOn) SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+            else              SDL_SetRenderDrawColor(r, 70, 76, 96, 255);
             SDL_RenderFillRect(r, &box);
-            SDL_SetRenderDrawColor(r, 255, 255, 255, 255);  // check mark
+            SDL_SetRenderDrawColor(r, fg + 25, fg + 25, fg + 25, 255);  // check mark
             const int x0 = box.x + 2, y0 = box.y + box.h / 2;
             for (int k = 0; k < 2; ++k) {
                 SDL_RenderDrawLine(r, x0, y0 + k - 1, x0 + 3, y0 + 3 + k - 1);
                 SDL_RenderDrawLine(r, x0 + 3, y0 + 3 + k - 1, box.x + box.w - 3, box.y + 2 + k);
             }
         }
-        SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
+        SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
         SDL_RenderDrawRect(r, &box);
         drawText(r, CONTIGUOUS, box.x + BOX + 6, textY);
+
+        const int sep2X = area.x + area.w + PAD;
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 40);
+        SDL_RenderDrawLine(r, sep2X, 6, sep2X, H - 7);
+
+        for (int i = 0; i < SCOPE_COUNT; ++i) {  // radio buttons
+            SDL_Rect a = itemRect(current, ITEM_SCOPE + i);
+            if (hover == ITEM_SCOPE + i) {
+                SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
+                SDL_RenderFillRect(r, &a);
+            }
+            const int bx = a.x + 4, by = (H - BOX) / 2;
+            SDL_SetRenderDrawColor(r, 230, 230, 235, 255);  // ring
+            fillDisc(r, bx, by, BOX);
+            SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
+            fillDisc(r, bx + 1, by + 1, BOX - 2);
+            if ((int)scope == i) {
+                SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+                fillDisc(r, bx + 3, by + 3, BOX - 6);
+            }
+            SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
+            drawText(r, SCOPE_NAMES[i], bx + BOX + 6, textY);
+        }
     }
 }
 

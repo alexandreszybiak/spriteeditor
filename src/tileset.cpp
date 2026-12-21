@@ -104,14 +104,15 @@ static bool sameColor(SDL_Color a, SDL_Color b) {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
-// Flood fill over the w x h pixels of a window. `at(px, py)` is the index in `dst` of the pixel
-// shown at window pixel (px, py), -1 where none is shown. The pixels to change are all found
-// before any is written, so a pixel of `dst` shown in several places is judged by its old color.
-// True if anything changed.
+// Flood fill over the pixels of a window inside `area` (in window pixels). `at(px, py)` is the
+// index in `dst` of the pixel shown at window pixel (px, py), -1 where none is shown. The pixels
+// to change are all found before any is written, so a pixel of `dst` shown in several places is
+// judged by its old color. True if anything changed.
 template <class At>
-static bool fillPixels(std::vector<SDL_Color>& dst, int w, int h, int px, int py, SDL_Color c,
+static bool fillPixels(std::vector<SDL_Color>& dst, SDL_Rect area, int px, int py, SDL_Color c,
                        bool contiguous, At at) {
-    if (px < 0 || py < 0 || px >= w || py >= h) return false;
+    const SDL_Point start{px, py};
+    if (!SDL_PointInRect(&start, &area)) return false;
     const int seed = at(px, py);
     if (seed < 0) return false;
     const SDL_Color target = dst[seed];
@@ -119,15 +120,21 @@ static bool fillPixels(std::vector<SDL_Color>& dst, int w, int h, int px, int py
     auto matches = [&](int i) { return i >= 0 && sameColor(dst[i], target); };
     std::vector<int> hits;
     if (!contiguous) {
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
+        for (int y = area.y; y < area.y + area.h; ++y)
+            for (int x = area.x; x < area.x + area.w; ++x) {
                 int i = at(x, y);
                 if (matches(i)) hits.push_back(i);
             }
     } else {
-        std::vector<bool> seen((size_t)w * h);
-        std::vector<SDL_Point> todo{{px, py}};
-        seen[(size_t)py * w + px] = true;
+        std::vector<bool> seen((size_t)area.w * area.h);
+        auto mark = [&](SDL_Point p) {  // false if already seen
+            size_t s = (size_t)(p.y - area.y) * area.w + (p.x - area.x);
+            if (seen[s]) return false;
+            seen[s] = true;
+            return true;
+        };
+        std::vector<SDL_Point> todo{start};
+        mark(start);
         while (!todo.empty()) {
             SDL_Point p = todo.back();
             todo.pop_back();
@@ -135,9 +142,7 @@ static bool fillPixels(std::vector<SDL_Color>& dst, int w, int h, int px, int py
             hits.push_back(at(p.x, p.y));
             const SDL_Point next[4] = {{p.x - 1, p.y}, {p.x + 1, p.y}, {p.x, p.y - 1}, {p.x, p.y + 1}};
             for (SDL_Point n : next) {
-                if (n.x < 0 || n.y < 0 || n.x >= w || n.y >= h) continue;
-                size_t s = (size_t)n.y * w + n.x;
-                if (!seen[s]) { seen[s] = true; todo.push_back(n); }
+                if (SDL_PointInRect(&n, &area) && mark(n)) todo.push_back(n);
             }
         }
     }
@@ -145,20 +150,52 @@ static bool fillPixels(std::vector<SDL_Color>& dst, int w, int h, int px, int py
     return !hits.empty();
 }
 
-void Tileset::fill(int wx, int wy, SDL_Color c, bool contiguous) {
+// The part of window `t` a fill from window pixel (px, py) may reach: with `oneTile`, the tile
+// (or cell) under it; else the whole window.
+static SDL_Rect fillArea(const Tileset& t, int px, int py, bool oneTile) {
+    if (!oneTile || px < 0 || py < 0) return SDL_Rect{0, 0, t.w, t.h};
+    return SDL_Rect{px / t.tile * t.tile, py / t.tile * t.tile, t.tile, t.tile};
+}
+
+void Tileset::fill(int wx, int wy, SDL_Color c, bool contiguous, bool oneTile) {
     if (!paintable()) return;
-    if (fillPixels(pixels, w, h, wx - x, wy - y, c, contiguous,
-                   [&](int px, int py) { return py * w + px; }))
+    const int px = wx - x, py = wy - y;
+    if (fillPixels(pixels, fillArea(*this, px, py, oneTile), px, py, c, contiguous,
+                   [&](int ax, int ay) { return ay * w + ax; }))
         dirty = true;
 }
 
-void Tileset::fillThrough(Tileset& source, int wx, int wy, SDL_Color c, bool contiguous) const {
+void Tileset::fillThrough(Tileset& source, int wx, int wy, SDL_Color c, bool contiguous,
+                          bool oneTile) const {
     if (paintable()) return;
-    auto at = [&](int px, int py) {
+    auto at = [&](int ax, int ay) {
         int tx, ty;
-        return sourcePixel(x + px, y + py, &source, tx, ty) ? ty * source.w + tx : -1;
+        return sourcePixel(x + ax, y + ay, &source, tx, ty) ? ty * source.w + tx : -1;
     };
-    if (fillPixels(source.pixels, w, h, wx - x, wy - y, c, contiguous, at)) source.dirty = true;
+    const int px = wx - x, py = wy - y;
+    if (fillPixels(source.pixels, fillArea(*this, px, py, oneTile), px, py, c, contiguous, at))
+        source.dirty = true;
+}
+
+bool Tileset::colorAt(int wx, int wy, const Tileset* source, SDL_Color& out) const {
+    if (paintable()) {
+        if (wx < x || wy < y || wx >= x + w || wy >= y + h) return false;
+        out = pixels[(size_t)(wy - y) * w + (wx - x)];
+        return true;
+    }
+    int tx, ty;
+    if (!sourcePixel(wx, wy, source, tx, ty)) return false;
+    out = source->pixels[(size_t)ty * source->w + tx];
+    return true;
+}
+
+void replaceColor(std::vector<Tileset>& sets, SDL_Color from, SDL_Color to) {
+    if (sameColor(from, to)) return;
+    for (Tileset& t : sets) {
+        if (!t.paintable()) continue;
+        for (SDL_Color& p : t.pixels)
+            if (sameColor(p, from)) { p = to; t.dirty = true; }
+    }
 }
 
 bool createTileset(SDL_Renderer* r, std::vector<Tileset>& sets, int id, int wx, int wy,
