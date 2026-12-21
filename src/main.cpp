@@ -6,9 +6,10 @@
 //            bucket, the brush color becomes the color shown there (the topmost non-transparent
 //            pixel, through transparent pixels and empty cells); with tile edit, the picked
 //            tile becomes the tileset tile under it, or the tile a tilemap cell or animation
-//            viewer shows. Where there is nothing to pick, the right-click opens the menu
-//   Menu:    right-click (without dragging) > Add Tileset, which asks for the tile size and the
-//            tileset size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
+//            viewer shows (with other tools, or where there is nothing to pick, nothing happens)
+//   Menu:    right-click (without dragging) on the empty background, outside every window
+//            (frames included) > Add Tileset, which asks for the tile size and the tileset
+//            size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
 //            right-click > Add TileMap, which asks which existing tileset the tilemap uses
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel) and its
 //            width and height in cells (type digits; Tab / click: next field)
@@ -227,7 +228,7 @@ int main(int, char**) {
     // content. Brush / Eraser / Fill: the brush color becomes the topmost non-transparent pixel
     // shown there (through transparent pixels and empty cells). TileEdit: the picked tile becomes
     // the tile under the mouse in a tileset, or the one a tilemap cell or viewer frame shows.
-    // False if there is nothing to pick (the menu opens instead).
+    // False if there is nothing to pick.
     auto pickUnder = [&](int sx, int sy, int wx, int wy) {
         Hit hit = hitTest(tilesets, cam, sx, sy);
         if (hit.part != Part::Body) return false;
@@ -806,8 +807,11 @@ int main(int, char**) {
                     rightDown = false;
                     int px, py;
                     worldPixel(e.button.x, e.button.y, px, py);
-                    if (!pickUnder(e.button.x, e.button.y, px, py))
+                    // The menu only on the empty background; over a window, a pick.
+                    if (hitTest(tilesets, cam, e.button.x, e.button.y).index < 0)
                         menu.show(e.button.x, e.button.y, px, py, w, h);
+                    else
+                        pickUnder(e.button.x, e.button.y, px, py);
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     if (resizeTarget >= 0) finishResize();
                     paintTarget = -1;
