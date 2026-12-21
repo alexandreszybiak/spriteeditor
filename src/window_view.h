@@ -23,17 +23,18 @@ struct Hit { int index = -1; Part part = Part::None; };
 // Topmost tileset window under screen point (sx, sy), and which part of it was hit.
 Hit hitTest(const std::vector<Tileset>& sets, const Camera& cam, int sx, int sy);
 
-// Button bar shown under the frame of the selected AnimationViewer, in the frame's color.
-// At least as wide as the frame; its buttons sit in a row from the left.
+// Button bar shown under the frame of the selected AnimationViewer `t` (laid out as `l`), in the
+// frame's color: its buttons in a row from the left, then the frame counter ("2 / 5"). At least
+// as wide as the frame.
 namespace ViewerBar {
     constexpr int BTN = 20;  // button size in screen px
     constexpr int PAD = 2;   // around and between buttons
-    constexpr int COUNT = 1; // buttons: + (does nothing yet)
-    SDL_Rect bar(const TilesetLayout& l);
+    enum { PREV, PLAY, STOP, NEXT, ADD, COUNT };  // buttons, left to right
+    SDL_Rect bar(const TilesetLayout& l, const Tileset& t);
     SDL_Rect button(const TilesetLayout& l, int i);
     // Index of the button under screen point (sx, sy), -1 if none.
     int buttonAt(const TilesetLayout& l, int sx, int sy);
-    void draw(SDL_Renderer* r, const TilesetLayout& l, int hover);
+    void draw(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t, int hover);
 }
 
 // Draw a window. For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).

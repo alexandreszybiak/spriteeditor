@@ -100,6 +100,13 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
                     SDL_RenderCopy(r, source->tex, &src, &cell);
                 }
         }
+    } else if (t.isViewer()) {
+        // AnimationViewer: the tile of its current frame.
+        int index = t.cellTile(0, 0);
+        if (source && source->tile == t.tile && index >= 0 && index < source->tileCount()) {
+            SDL_Rect src = source->tileRect(index);
+            SDL_RenderCopy(r, source->tex, &src, &dst);
+        }
     }
 
     // Tile boundaries inside the canvas; skipped when tiles are too small on screen to see.
@@ -119,14 +126,22 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
 
 namespace ViewerBar {
 
-SDL_Rect bar(const TilesetLayout& l) {
-    int bw = SDL_max(l.frame.w, PAD + COUNT * (BTN + PAD));
-    return SDL_Rect{l.frame.x, l.frame.y + l.frame.h, bw, BTN + 2 * PAD};
+// "current / count" frame counter, after the buttons.
+static std::string label(const Tileset& t) {
+    return std::to_string(t.frame + 1) + " / " + std::to_string(t.frames.size());
+}
+
+static int labelX(const TilesetLayout& l) {
+    return l.frame.x + PAD + COUNT * (BTN + PAD) + 4;
+}
+
+SDL_Rect bar(const TilesetLayout& l, const Tileset& t) {
+    int need = labelX(l) - l.frame.x + textWidth(label(t).c_str()) + 6;
+    return SDL_Rect{l.frame.x, l.frame.y + l.frame.h, SDL_max(l.frame.w, need), BTN + 2 * PAD};
 }
 
 SDL_Rect button(const TilesetLayout& l, int i) {
-    SDL_Rect b = bar(l);
-    return SDL_Rect{b.x + PAD + i * (BTN + PAD), b.y + PAD, BTN, BTN};
+    return SDL_Rect{l.frame.x + PAD + i * (BTN + PAD), l.frame.y + l.frame.h + PAD, BTN, BTN};
 }
 
 int buttonAt(const TilesetLayout& l, int sx, int sy) {
@@ -138,8 +153,39 @@ int buttonAt(const TilesetLayout& l, int sx, int sy) {
     return -1;
 }
 
-void draw(SDL_Renderer* r, const TilesetLayout& l, int hover) {
-    SDL_Rect b = bar(l);
+// Icons drawn as filled shapes, so they stay centered whatever the font.
+static void drawIcon(SDL_Renderer* r, int i, const SDL_Rect& btn) {
+    int cx = btn.x + btn.w / 2, cy = btn.y + btn.h / 2;
+    if (i == ADD) {
+        const int arm = 6, thick = 2;
+        SDL_Rect plus[2] = {
+            {cx - arm, cy - thick / 2, 2 * arm, thick},
+            {cx - thick / 2, cy - arm, thick, 2 * arm},
+        };
+        SDL_RenderFillRects(r, plus, 2);
+        return;
+    }
+    if (i == STOP) {
+        SDL_Rect sq{cx - 5, cy - 5, 10, 10};
+        SDL_RenderFillRect(r, &sq);
+        return;
+    }
+    // Triangle with its tip at x = `tip`, pointing left (dir -1) or right (dir +1), `half` + 1
+    // columns wide: one vertical line per column.
+    auto triangle = [&](int tip, int dir, int half) {
+        for (int k = 0; k <= half; ++k)
+            SDL_RenderDrawLine(r, tip - dir * k, cy - k, tip - dir * k, cy + k);
+    };
+    if (i == PLAY) { triangle(cx + 4, +1, 7); return; }
+    // PREV: |<, NEXT: >|
+    const int dir = i == PREV ? -1 : +1;
+    triangle(cx + dir * 2, dir, 5);
+    SDL_Rect bar{i == PREV ? cx - 5 : cx + 3, cy - 5, 2, 11};
+    SDL_RenderFillRect(r, &bar);
+}
+
+void draw(SDL_Renderer* r, const TilesetLayout& l, const Tileset& t, int hover) {
+    SDL_Rect b = bar(l, t);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 80);  // drop shadow, like the window frame's
     const int so = 4;
@@ -153,20 +199,18 @@ void draw(SDL_Renderer* r, const TilesetLayout& l, int hover) {
 
     for (int i = 0; i < COUNT; ++i) {
         SDL_Rect btn = button(l, i);
-        if (i == hover) {
+        if (i == PLAY && t.playing) {  // lit while the animation plays
+            SDL_SetRenderDrawColor(r, 0, 0, 0, i == hover ? 70 : 90);
+            SDL_RenderFillRect(r, &btn);
+        } else if (i == hover) {
             SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
             SDL_RenderFillRect(r, &btn);
         }
-        // "+" drawn as two bars, so it stays centered whatever the font.
-        const int arm = 6, thick = 2;
-        int cx = btn.x + btn.w / 2, cy = btn.y + btn.h / 2;
         SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-        SDL_Rect plus[2] = {
-            {cx - arm, cy - thick / 2, 2 * arm, thick},
-            {cx - thick / 2, cy - arm, thick, 2 * arm},
-        };
-        SDL_RenderFillRects(r, plus, 2);
+        drawIcon(r, i, btn);
     }
+    SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+    drawText(r, label(t).c_str(), labelX(l), b.y + (b.h - TEXT_H) / 2);
 }
 
 }  // namespace ViewerBar

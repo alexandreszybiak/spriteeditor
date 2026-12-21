@@ -7,7 +7,8 @@
 
 // A window placed in the world. (x, y) is its top-left corner in world pixels.
 // A Tileset is a pixel canvas you paint in; a TileMap is a grid of cells, each showing one tile of a Tileset.
-// An AnimationViewer refers to a Tileset and is one of its tiles in size (no content of its own yet).
+// An AnimationViewer refers to a Tileset and is one of its tiles in size: it shows the tile of its
+// current frame.
 struct Tileset {
     enum class Kind { Tileset = 0, TileMap = 1, AnimationViewer = 2 };  // values saved to files
     Kind kind = Kind::Tileset;
@@ -21,12 +22,21 @@ struct Tileset {
     // in the Tileset, counted row by row from its top-left tile; EMPTY_TILE shows nothing.
     std::vector<int> tiles;
     static constexpr int EMPTY_TILE = -1;
+    // AnimationViewer only: one tile index per frame (same meaning as in `tiles`; never empty),
+    // and the index of the frame shown, which is not saved.
+    std::vector<int> frames;
+    int frame = 0;
+    // AnimationViewer playback (not saved): whether it steps through its frames on its own, and
+    // the seconds since the current frame was shown.
+    bool playing = false;
+    float playClock = 0;
     std::vector<SDL_Color> pixels;  // RGBA bytes in memory order, matches SDL_PIXELFORMAT_RGBA32
     SDL_Texture* tex = nullptr;
     bool dirty = true;
 
     bool paintable() const { return kind == Kind::Tileset; }
     bool isMap() const { return kind == Kind::TileMap; }
+    bool isViewer() const { return kind == Kind::AnimationViewer; }
     int cols() const { return w / tile; }  // size in tiles
     int rows() const { return h / tile; }
     int tileCount() const { return cols() * rows(); }
@@ -42,18 +52,24 @@ struct Tileset {
     // Index of the tile under world pixel (wx, wy), counted row by row; -1 outside the window.
     int tileIndexAt(int wx, int wy) const;
 
+    // TileMap / AnimationViewer: the tile index cell (col, row) shows (EMPTY_TILE if none); a
+    // viewer's only cell, (0, 0), shows its current frame.
+    int cellTile(int col, int row) const;
+
     // Whether world pixel (wx, wy) shows a non-transparent pixel of this window's content.
-    // For a TileMap, `source` is the tileset it uses (nullptr if it no longer exists).
+    // For a TileMap or AnimationViewer, `source` is the tileset it uses (nullptr if it no longer
+    // exists).
     bool opaqueAt(int wx, int wy, const Tileset* source) const;
 
-    // TileMap only: the pixel of `source` (the tileset it uses) shown at world pixel (wx, wy), in
+    // TileMap / AnimationViewer: the pixel of `source` (the tileset it uses) shown at world pixel (wx, wy), in
     // `source`'s texture coordinates. False where nothing is shown: outside the map, on an empty
     // cell, or when `source` is missing or has another tile size.
     bool sourcePixel(int wx, int wy, const Tileset* source, int& tx, int& ty) const;
 
     void set(int wx, int wy, SDL_Color c);
 
-    // TileMap only: make cell (col, row) show tile `index`.
+    // TileMap: make cell (col, row) show tile `index`. AnimationViewer: make its current frame
+    // show it (its only cell is (0, 0)).
     void setCell(int col, int row, int index);
 
     // Bresenham line from (x0, y0) to (x1, y1), calling plot(x, y) on each point, so fast
@@ -75,10 +91,11 @@ struct Tileset {
     // Tileset: paint a line of pixels between two world pixels.
     void line(int x0, int y0, int x1, int y1, SDL_Color c);
 
-    // TileMap: set every cell on the line between the cells under two world pixels to `index`.
+    // TileMap / AnimationViewer: set every cell on the line between the cells under two world
+    // pixels to `index`.
     void lineCells(int x0, int y0, int x1, int y1, int index);
 
-    // TileMap: paint a line of pixels between two world pixels into `source`, the tileset it
+    // TileMap / AnimationViewer: paint a line of pixels between two world pixels into `source`, the tileset it
     // uses: each pixel lands on the tile its cell shows. Pixels over empty cells are skipped.
     void lineThrough(Tileset& source, int x0, int y0, int x1, int y1, SDL_Color c) const;
 };
@@ -98,7 +115,8 @@ void createTileMap(std::vector<Tileset>& sets, int id, int wx, int wy, int tiles
                    int cols, int rows);
 
 // Add an animation viewer using tileset `tilesetId`, whose tiles are `tile` px, top-left at world
-// (wx, wy): one tile in size. Like a tilemap, it has no pixels or texture of its own.
+// (wx, wy): one tile in size, with one empty frame. Like a tilemap, it has no pixels or texture
+// of its own.
 void createAnimationViewer(std::vector<Tileset>& sets, int id, int wx, int wy, int tilesetId,
                            int tile);
 

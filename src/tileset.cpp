@@ -16,20 +16,27 @@ int Tileset::tileIndexAt(int wx, int wy) const {
     return row * cols() + col;
 }
 
+int Tileset::cellTile(int col, int row) const {
+    if (col < 0 || row < 0 || col >= cols() || row >= rows()) return EMPTY_TILE;
+    if (isMap()) return tiles[(size_t)row * cols() + col];
+    if (isViewer() && frame >= 0 && frame < (int)frames.size()) return frames[frame];
+    return EMPTY_TILE;
+}
+
 bool Tileset::opaqueAt(int wx, int wy, const Tileset* source) const {
     if (!contains(wx, wy)) return false;
     if (paintable()) return pixels[(size_t)(wy - y) * w + (wx - x)].a > 0;
-    // TileMap: the pixel of the tile its cell shows.
+    // TileMap / AnimationViewer: the pixel of the tile its cell shows.
     int tx, ty;
     return sourcePixel(wx, wy, source, tx, ty) && source->pixels[(size_t)ty * source->w + tx].a > 0;
 }
 
 bool Tileset::sourcePixel(int wx, int wy, const Tileset* source, int& tx, int& ty) const {
     // Tiles are drawn only when the sizes match.
-    if (!isMap() || !contains(wx, wy) || !source || source->tile != tile) return false;
+    if (paintable() || !contains(wx, wy) || !source || source->tile != tile) return false;
     int col, row;
     cellAt(wx, wy, col, row);
-    int index = tiles[(size_t)row * cols() + col];
+    int index = cellTile(col, row);
     if (index < 0 || index >= source->tileCount()) return false;
     SDL_Rect src = source->tileRect(index);
     tx = src.x + (wx - x) - col * tile;
@@ -44,8 +51,9 @@ void Tileset::set(int wx, int wy, SDL_Color c) {
 }
 
 void Tileset::setCell(int col, int row, int index) {
-    if (!isMap() || col < 0 || row < 0 || col >= cols() || row >= rows()) return;
-    tiles[(size_t)row * cols() + col] = index;
+    if (col < 0 || row < 0 || col >= cols() || row >= rows()) return;
+    if (isMap()) tiles[(size_t)row * cols() + col] = index;
+    else if (isViewer() && frame >= 0 && frame < (int)frames.size()) frames[frame] = index;
 }
 
 void Tileset::line(int x0, int y0, int x1, int y1, SDL_Color c) {
@@ -114,6 +122,7 @@ void createAnimationViewer(std::vector<Tileset>& sets, int id, int wx, int wy, i
     t.x = wx; t.y = wy; t.tile = tile;
     t.w = t.h = tile;
     t.dirty = false;
+    t.frames.assign(1, Tileset::EMPTY_TILE);
     sets.push_back(std::move(t));
 }
 
@@ -149,7 +158,7 @@ void deleteWindow(std::vector<Tileset>& sets, int index) {
 int pickWindow(const std::vector<Tileset>& sets, int wx, int wy) {
     for (int i = (int)sets.size() - 1; i >= 0; --i) {
         const Tileset& t = sets[i];
-        const Tileset* source = t.isMap() ? findTileset(sets, t.tilesetId) : nullptr;
+        const Tileset* source = t.paintable() ? nullptr : findTileset(sets, t.tilesetId);
         if (t.opaqueAt(wx, wy, source)) return i;
     }
     return -1;

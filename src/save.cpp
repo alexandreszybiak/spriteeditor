@@ -20,9 +20,10 @@ namespace fs = std::filesystem;
 //   name bytes (UTF-8), i32 x, y, w, h, tile, then
 //     Tileset: w * h RGBA pixels, 4 bytes each, row by row
 //     TileMap: i32 tileset id, then cols * rows i32 tile indices, row by row (-1: empty)
-//     AnimationViewer: i32 tileset id (w and h equal tile)
+//     AnimationViewer: i32 tileset id (w and h equal tile), then from version 4 u32 frame count
+//       (1 to MAX_FRAMES) and one i32 tile index per frame (-1: empty); before, one empty frame
 static const char MAGIC[4] = {'S', 'P', 'R', 'S'};
-constexpr uint32_t VERSION = 3;  // 1: no view; 2: no AnimationViewer
+constexpr uint32_t VERSION = 4;  // 1: no view; 2: no AnimationViewer; 3: no frames
 constexpr uint32_t MAX_NAME = 256;  // bytes; far more than the rename field allows
 
 namespace {
@@ -73,7 +74,12 @@ void writeWindows(Writer& w, const std::vector<Tileset>& sets) {
             w.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
         } else {
             w.i32(t.tilesetId);
-            for (int index : t.tiles) w.i32(index);  // none for an AnimationViewer
+            if (t.isViewer()) {
+                w.u32((uint32_t)t.frames.size());
+                for (int index : t.frames) w.i32(index);
+            } else {
+                for (int index : t.tiles) w.i32(index);
+            }
         }
     }
 }
@@ -199,6 +205,15 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
         } else if (t.kind == Tileset::Kind::AnimationViewer) {
             if (t.w != t.tile || t.h != t.tile) return fail("animation viewer is not one tile");
             t.tilesetId = rd.i32();
+            uint32_t frames = version >= 4 ? rd.u32() : 1;
+            if (!rd.ok) return fail("file is truncated");
+            if (frames < 1 || frames > (uint32_t)MAX_FRAMES) return fail("bad frame count");
+            t.frames.assign(frames, Tileset::EMPTY_TILE);
+            if (version >= 4)
+                for (int& index : t.frames) {
+                    index = rd.i32();
+                    if (index < Tileset::EMPTY_TILE) return fail("bad tile index");
+                }
             if (!rd.ok) return fail("file is truncated");
             t.dirty = false;
             if (t.id > maxViewer) maxViewer = t.id;

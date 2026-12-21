@@ -16,7 +16,7 @@ struct SavedView {
 };
 
 // Write the view, then every window, back to front: kind, id, name, position, size, tile size,
-// and a tileset's pixels, a tilemap's tileset and cells, or an animation viewer's tileset. Written to a temporary file first,
+// and a tileset's pixels, a tilemap's tileset and cells, or an animation viewer's tileset and frames. Written to a temporary file first,
 // then moved over `path`, so a failed save leaves the previous one intact. False (and logged)
 // on error.
 bool saveProject(const std::string& path, const std::vector<Tileset>& sets, const SavedView& view);

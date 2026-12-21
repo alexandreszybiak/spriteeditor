@@ -10,6 +10,8 @@ constexpr float KEY_PAN_SPEED  = 800.0f; // screen px per second
 constexpr int   MAX_TILE_SIZE  = 256;    // New Tileset dialog limits
 constexpr int   MAX_TILES      = 256;    // per side
 constexpr int   MAX_TILESET_PX = 4096;   // per side, so the texture fits on any GPU
+constexpr int   MAX_FRAMES     = 999;    // per AnimationViewer
+constexpr float ANIM_FPS       = 8.0f;   // AnimationViewer playback speed, frames per second
 constexpr int   DRAG_THRESHOLD = 4;      // right-button movement (px) before a click becomes a pan
 constexpr int   TEXT_H         = 10;     // UI text: height in screen px of its capital letters
 // Tileset window frame, in screen pixels (stays the same size at every zoom).

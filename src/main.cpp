@@ -8,13 +8,18 @@
 //            (Up/Down or click: select, double-click / Enter: create, Esc: cancel) and its
 //            width and height in cells (type digits; Tab / click: next field)
 //            right-click > Add AnimationViewer, which asks for a tileset the same way; the viewer
-//            (red frame) is one tile of that tileset in size. While selected, it shows a button
-//            bar under its frame, in the frame's color: + (does nothing yet)
+//            (red frame) is one tile of that tileset in size and shows the tile of its current
+//            frame. While selected, it shows a button bar under its frame, in the frame's color:
+//            previous frame, play (loops through the frames at ANIM_FPS), stop (stays on the
+//            frame shown), next frame (previous / next wrap around), + (adds an empty frame
+//            after the current one and shows it), and the frame counter. Previous, next and +
+//            stop playback
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit
 //   View:    G hides or shows the grids (world and tile), window frames and the
 //            selection outline, to see the pixels alone
 //   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
-//            on transparent pixels go through to the windows underneath, on nothing deselect
+//            on transparent pixels go through to the windows underneath, on nothing deselect.
+//            With any tool, a left-click on a window's frame (title bar or border) selects it
 //   Layers:  panel on the right edge lists every tileset and tilemap, front to back, with the
 //            current selection highlighted; click a row to select it, mouse wheel to scroll.
 //            F2 renames the current selection in its row (Enter / click elsewhere: save,
@@ -29,7 +34,8 @@
 //            only where no other window overlaps it, which makes it the current selection
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
-//            tilemap even where covered, another only where nothing overlaps it)
+//            tilemap even where covered, another only where nothing overlaps it), or click an
+//            animation viewer that uses it to set its current frame to that tile
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
 //            name, position, order) to
 //            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
@@ -142,9 +148,10 @@ int main(int, char**) {
             }
         return found;
     };
-    // TileEdit paints only on tilemaps that use the tileset the picked tile comes from.
+    // TileEdit paints only on tilemaps (cells) and animation viewers (their current frame) that
+    // use the tileset the picked tile comes from.
     auto canPlaceOn = [&](const Tileset& t) {
-        return t.isMap() && pickTile >= 0 && t.tilesetId == pickTileset;
+        return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
     };
     // Window a Brush / Eraser / TileEdit stroke starting at world pixel (wx, wy) acts on, given
     // `hit`, the topmost window part under the mouse; -1 if none. The current layer, even where
@@ -210,20 +217,38 @@ int main(int, char**) {
         quitDialog.show();
     };
 
-    // The selected AnimationViewer's button bar: true and its window's layout in `l` when shown
-    // (hidden with the frames by G).
+    // The selected AnimationViewer's button bar: its window index, with the window's layout in
+    // `l`, when shown (hidden with the frames by G); else -1.
     auto viewerBar = [&](TilesetLayout& l) {
         int i = findWindow(tilesets, selection);
-        if (!showChrome || i < 0 || tilesets[i].kind != Tileset::Kind::AnimationViewer) return false;
+        if (!showChrome || i < 0 || !tilesets[i].isViewer()) return -1;
         l = layoutOf(cam, tilesets[i]);
-        return true;
+        return i;
     };
     auto overViewerBar = [&](int sx, int sy) {
         TilesetLayout l;
         SDL_Point p{sx, sy};
-        if (!viewerBar(l)) return false;
-        SDL_Rect b = ViewerBar::bar(l);
+        int i = viewerBar(l);
+        if (i < 0) return false;
+        SDL_Rect b = ViewerBar::bar(l, tilesets[i]);
         return (bool)SDL_PointInRect(&p, &b);
+    };
+    // A click on the bar's button `b`: play from the current frame, stop on it, step to the
+    // previous / next frame (wrapping around), or add an empty frame after the current one and
+    // show it. Stepping or adding stops playback, to show the frame chosen.
+    auto viewerButton = [&](Tileset& v, int b) {
+        const int n = (int)v.frames.size();
+        if (b == ViewerBar::PLAY) {
+            if (!v.playing) { v.playing = true; v.playClock = 0; }
+            return;
+        }
+        v.playing = false;
+        if (b == ViewerBar::PREV) v.frame = (v.frame + n - 1) % n;
+        else if (b == ViewerBar::NEXT) v.frame = (v.frame + 1) % n;
+        else if (b == ViewerBar::ADD && n < MAX_FRAMES) {
+            v.frames.insert(v.frames.begin() + v.frame + 1, Tileset::EMPTY_TILE);
+            ++v.frame;
+        }
     };
 
     // Switching tools ends the current stroke, so it never continues with another tool.
@@ -446,7 +471,13 @@ int main(int, char**) {
                         selection = WindowRef{tilesets[i].kind, tilesets[i].id};
                     break;
                 }
-                if (overViewerBar(mx, my)) break;  // and the viewer's button bar (+ does nothing yet)
+                if (overViewerBar(mx, my)) {  // and the viewer's button bar
+                    TilesetLayout l;
+                    int v = viewerBar(l);
+                    int b = ViewerBar::buttonAt(l, mx, my);
+                    if (e.button.button == SDL_BUTTON_LEFT && b >= 0) viewerButton(tilesets[v], b);
+                    break;
+                }
 
                 if (e.button.button == SDL_BUTTON_MIDDLE ||
                     (e.button.button == SDL_BUTTON_LEFT && spaceHeld)) {
@@ -456,7 +487,12 @@ int main(int, char**) {
                     rightStartX = mx; rightStartY = my;
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     Hit hit = hitTest(tilesets, cam, mx, my);
-                    if (tool == Tool::Select && hit.part != Part::Title) {
+                    // A click on a window's frame (title bar or border) selects it, with any
+                    // tool; it then raises the window as below, and the title bar drags it.
+                    const bool onFrame = hit.part == Part::Title || hit.part == Part::Border;
+                    if (onFrame)
+                        selection = WindowRef{tilesets[hit.index].kind, tilesets[hit.index].id};
+                    if (tool == Tool::Select && !onFrame) {
                         // Select by content pixels, through transparent ones; leaves the window
                         // order alone so a window underneath can be selected without raising it.
                         int px, py;
@@ -629,6 +665,17 @@ int main(int, char**) {
         float dt = (float)(now - last) / (float)SDL_GetPerformanceFrequency();
         last = now;
 
+        // Playing animation viewers step through their frames, looping.
+        for (Tileset& t : tilesets)
+            if (t.isViewer() && t.playing) {
+                t.playClock += dt;
+                const float frameTime = 1.0f / ANIM_FPS;
+                while (t.playClock >= frameTime) {
+                    t.playClock -= frameTime;
+                    t.frame = (t.frame + 1) % (int)t.frames.size();
+                }
+            }
+
         // Arrow-key panning (screen-space speed, so it feels the same at any zoom).
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
         const bool modal = dialog.open || mapDialog.open || delDialog.open || quitDialog.open;
@@ -670,9 +717,10 @@ int main(int, char**) {
              aim->sourcePixel(hoverPx, hoverPy, findTileset(tilesets, aim->tilesetId), srcPx, srcPy));
         // Another window where windows overlap, or a tilemap's empty cell / missing tileset.
         bool paintBlocked = aim && paintTool && !overTileset;
-        // Select: the window a click would select (its title bar drags instead, as with any tool).
-        int selectHover = tool == Tool::Select && idle && !overUI && hover.part != Part::Title
-                        ? pickWindow(tilesets, hoverPx, hoverPy) : -1;
+        // Select: the window a click would select (by its frame, else by its content pixels).
+        const bool hoverFrame = hover.part == Part::Title || hover.part == Part::Border;
+        int selectHover = tool != Tool::Select || !idle || overUI ? -1
+                        : hoverFrame ? hover.index : pickWindow(tilesets, hoverPx, hoverPy);
         bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
         bool placingTile = aim && tileTool && strokeAim && canPlaceOn(*aim);  // over a tilemap it can place on
         bool tileBlocked = aim && tileTool && !aim->paintable() && !placingTile;
@@ -749,8 +797,9 @@ int main(int, char**) {
             if (selIndex >= 0) outlineWindow(selIndex, SELECT_COLOR, 2);
         }
         TilesetLayout barLayout;
-        if (viewerBar(barLayout))
-            ViewerBar::draw(renderer, barLayout,
+        int barViewer = viewerBar(barLayout);
+        if (barViewer >= 0)
+            ViewerBar::draw(renderer, barLayout, tilesets[barViewer],
                             idle ? ViewerBar::buttonAt(barLayout, mx, my) : -1);
 
         if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
