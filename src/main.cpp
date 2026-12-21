@@ -20,7 +20,8 @@
 //            previous frame, play (loops through the frames at ANIM_FPS), stop (stays on the
 //            frame shown), next frame (previous / next wrap around), + (adds an empty frame
 //            after the current one and shows it), and the frame counter. Previous, next and +
-//            stop playback
+//            stop playback. A tap of Space (pressed and released without panning) stops every
+//            viewer if any is playing, else plays them all
 //   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit, O: offset,
 //            F: paint bucket. The property bar along the top shows the current tool and its
 //            options
@@ -274,6 +275,7 @@ int main(int, char**) {
 
     bool running = true;
     bool spaceHeld = false;
+    bool spaceTap = false;         // Space is down and has not panned yet: its release toggles playback
     bool showChrome = true;        // G: show the grids and window frames
     Uint8 panButton = 0;           // mouse button currently panning, 0 if none
     bool rightDown = false;        // right button held but not (yet) panning
@@ -372,6 +374,18 @@ int main(int, char**) {
             v.frames.insert(v.frames.begin() + v.frame + 1, Tileset::EMPTY_TILE);
             ++v.frame;
         }
+    };
+
+    // A tap of Space: stop every viewer if any is playing, else play them all from their
+    // current frame.
+    auto toggleAllViewers = [&]() {
+        bool any = false;
+        for (const Tileset& t : tilesets) any = any || (t.isViewer() && t.playing);
+        for (Tileset& t : tilesets)
+            if (t.isViewer()) {
+                if (!any && !t.playing) t.playClock = 0;
+                t.playing = !any;
+            }
     };
 
     // Ctrl+Z / Ctrl+Y: step back or forward through the history, between strokes and drags.
@@ -739,6 +753,7 @@ int main(int, char**) {
                 if (e.button.button == SDL_BUTTON_MIDDLE ||
                     (e.button.button == SDL_BUTTON_LEFT && spaceHeld)) {
                     panButton = e.button.button;
+                    if (spaceHeld) spaceTap = false;  // Space is used to pan, not to play
                 } else if (e.button.button == SDL_BUTTON_RIGHT) {
                     rightDown = true;  // becomes a pan once it moves, otherwise opens the menu
                     rightStartX = mx; rightStartY = my;
@@ -906,7 +921,10 @@ int main(int, char**) {
                     else if (resizeTarget >= 0) resizeTarget = -1;  // cancel the resize drag
                     else requestQuit();
                     break;
-                case SDLK_SPACE:  spaceHeld = true; break;
+                case SDLK_SPACE:
+                    if (!e.key.repeat) spaceTap = true;
+                    spaceHeld = true;
+                    break;
                 case SDLK_v:      setTool(Tool::Select); break;
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
@@ -957,7 +975,11 @@ int main(int, char**) {
                 break;
 
             case SDL_KEYUP:
-                if (e.key.keysym.sym == SDLK_SPACE) spaceHeld = false;
+                if (e.key.keysym.sym == SDLK_SPACE) {
+                    spaceHeld = false;
+                    if (spaceTap) toggleAllViewers();
+                    spaceTap = false;
+                }
                 break;
             }
         }
