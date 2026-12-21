@@ -98,6 +98,7 @@ static int toolIndex(Tool t) {
 }
 
 static constexpr const char* CONTIGUOUS = "Contiguous";
+static constexpr const char* SNAP = "Snap";
 
 // Left edge of the tool's options: after its name and a separator.
 static int optionsX(Tool current) {
@@ -112,6 +113,7 @@ static SDL_Rect controlRect(int x, const char* label) {
 }
 
 SDL_Rect PropertyBar::itemRect(Tool current, int item) {
+    if (current == Tool::Move && item == ITEM_SNAP) return controlRect(optionsX(current), SNAP);
     if (current != Tool::Fill || item < 0 || item >= ITEM_SCOPE + SCOPE_COUNT)
         return SDL_Rect{0, 0, 0, 0};
     SDL_Rect a = controlRect(optionsX(current), CONTIGUOUS);
@@ -126,7 +128,7 @@ SDL_Rect PropertyBar::itemRect(Tool current, int item) {
 
 int PropertyBar::itemAt(Tool current, int sx, int sy) {
     SDL_Point p{sx, sy};
-    for (int i = 0; i < ITEM_SCOPE + SCOPE_COUNT; ++i) {
+    for (int i = 0; i < ITEM_COUNT; ++i) {
         SDL_Rect a = itemRect(current, i);
         if (SDL_PointInRect(&p, &a)) return i;
     }
@@ -146,8 +148,35 @@ static void fillDisc(SDL_Renderer* r, int x, int y, int d) {
     }
 }
 
+// Checkbox item `item` of the bar, with its label; dimmed and without hover when not `enabled`.
+static void drawCheckbox(SDL_Renderer* r, Tool current, int item, const char* label, bool checked,
+                         bool enabled, int hover) {
+    using P = PropertyBar;
+    const Uint8 fg = enabled ? 230 : 110;
+    SDL_Rect area = P::itemRect(current, item);
+    if (hover == item && enabled) {
+        SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
+        SDL_RenderFillRect(r, &area);
+    }
+    SDL_Rect box{area.x + 4, (P::H - P::BOX) / 2, P::BOX, P::BOX};
+    if (checked) {
+        if (enabled) SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
+        else         SDL_SetRenderDrawColor(r, 70, 76, 96, 255);
+        SDL_RenderFillRect(r, &box);
+        SDL_SetRenderDrawColor(r, fg + 25, fg + 25, fg + 25, 255);  // check mark
+        const int x0 = box.x + 2, y0 = box.y + box.h / 2;
+        for (int k = 0; k < 2; ++k) {
+            SDL_RenderDrawLine(r, x0, y0 + k - 1, x0 + 3, y0 + 3 + k - 1);
+            SDL_RenderDrawLine(r, x0 + 3, y0 + 3 + k - 1, box.x + box.w - 3, box.y + 2 + k);
+        }
+    }
+    SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
+    SDL_RenderDrawRect(r, &box);
+    drawText(r, label, box.x + P::BOX + 6, (P::H - TEXT_H) / 2);
+}
+
 void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, FillScope scope,
-                       int hover) {
+                       bool snap, int hover) {
     SDL_Rect b = bar(sw);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
@@ -162,31 +191,14 @@ void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, F
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);
     SDL_RenderDrawLine(r, sepX, 6, sepX, H - 7);
 
+    if (current == Tool::Move)
+        drawCheckbox(r, current, ITEM_SNAP, SNAP, snap, true, hover);
+
     if (current == Tool::Fill) {
         // Contiguous means nothing when every tileset is filled: shown dimmed, unclickable.
-        const bool contiguousOn = scope != FillScope::All;
-        const Uint8 fg = contiguousOn ? 230 : 110;
+        drawCheckbox(r, current, ITEM_CONTIGUOUS, CONTIGUOUS, contiguous,
+                     scope != FillScope::All, hover);
         SDL_Rect area = itemRect(current, ITEM_CONTIGUOUS);
-        if (hover == ITEM_CONTIGUOUS && contiguousOn) {
-            SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
-            SDL_RenderFillRect(r, &area);
-        }
-        SDL_Rect box{area.x + 4, (H - BOX) / 2, BOX, BOX};
-        if (contiguous) {
-            if (contiguousOn) SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
-            else              SDL_SetRenderDrawColor(r, 70, 76, 96, 255);
-            SDL_RenderFillRect(r, &box);
-            SDL_SetRenderDrawColor(r, fg + 25, fg + 25, fg + 25, 255);  // check mark
-            const int x0 = box.x + 2, y0 = box.y + box.h / 2;
-            for (int k = 0; k < 2; ++k) {
-                SDL_RenderDrawLine(r, x0, y0 + k - 1, x0 + 3, y0 + 3 + k - 1);
-                SDL_RenderDrawLine(r, x0 + 3, y0 + 3 + k - 1, box.x + box.w - 3, box.y + 2 + k);
-            }
-        }
-        SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
-        SDL_RenderDrawRect(r, &box);
-        drawText(r, CONTIGUOUS, box.x + BOX + 6, textY);
-
         const int sep2X = area.x + area.w + PAD;
         SDL_SetRenderDrawColor(r, 255, 255, 255, 40);
         SDL_RenderDrawLine(r, sep2X, 6, sep2X, H - 7);

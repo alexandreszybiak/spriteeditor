@@ -5,20 +5,21 @@
 
 struct Tileset;
 
-// Select makes the Tileset or TileMap under the mouse the current selection; clicks pass through
-// transparent pixels to the windows underneath. Brush and Eraser paint pixels in a Tileset, or
+// Move (select / move) makes the window under the mouse the current selection, and a drag moves
+// it; clicks pass through transparent pixels to the windows underneath. It is the only tool that
+// moves windows. Brush and Eraser paint pixels in a Tileset, or
 // through a TileMap into the Tileset tile under each of its cells.
 // TileEdit picks a tile in a Tileset, then paints cells of a TileMap that uses that Tileset with it.
 // Offset (O) drags the pixels of one Tileset tile around, wrapping within that tile.
 // Fill (F) is the paint bucket: a click recolors the area of same-colored pixels under it (see
 // Tileset::fill), with the Contiguous option of the property bar.
-enum class Tool { Select, Brush, Eraser, TileEdit, Offset, Fill };
+enum class Tool { Move, Brush, Eraser, TileEdit, Offset, Fill };
 
 // Thin vertical toolbox along the left edge of the screen, one button per tool.
 struct Toolbox {
     static constexpr int W = 44, BTN = 36, GAP = 4;  // screen pixels
     static constexpr int ICON = 12, ICON_SCALE = 2;  // icons are ICON x ICON, each px drawn 2x2
-    static constexpr Tool TOOLS[] = {Tool::Select, Tool::Brush, Tool::Eraser, Tool::TileEdit,
+    static constexpr Tool TOOLS[] = {Tool::Move, Tool::Brush, Tool::Eraser, Tool::TileEdit,
                                      Tool::Offset, Tool::Fill};
     static constexpr int COUNT = (int)(sizeof TOOLS / sizeof TOOLS[0]);
     // Icon bitmaps. '#': outline, 's': arrow fill, 'h': handle, 'c': current brush color,
@@ -44,7 +45,7 @@ struct Toolbox {
          "..#ssssss#.c", "..#ssssss#..", "...######...", "............"},
     };
     // Names shown in the property bar, one per tool.
-    static constexpr const char* NAMES[COUNT] = {"Select", "Brush", "Eraser", "Tile Edit",
+    static constexpr const char* NAMES[COUNT] = {"Select / Move", "Brush", "Eraser", "Tile Edit",
                                                  "Offset", "Paint Bucket"};
 
     static bool contains(int sx) { return sx >= 0 && sx < W; }
@@ -78,15 +79,17 @@ enum class FillScope { Tile, TileSet, All };
 
 // Tool property bar along the top of the screen, between the toolbox and the layers panel: the
 // current tool's name, then its options (Fill: a Contiguous checkbox, disabled with the All
-// scope, and Tile / TileSet / All radio buttons for the scope).
+// scope, and Tile / TileSet / All radio buttons for the scope; Select / Move: a Snap checkbox,
+// to move windows by whole tiles rather than by pixels).
 struct PropertyBar {
     static constexpr int H = 32, PAD = 10;  // screen pixels
     static constexpr int BOX = TEXT_H + 2;  // checkbox and radio button size
     static constexpr int SCOPE_COUNT = 3;
     static constexpr const char* SCOPE_NAMES[SCOPE_COUNT] = {"Tile", "TileSet", "All"};
     // Items of the bar, as itemAt returns them: the Contiguous checkbox, then the scope buttons
-    // (ITEM_SCOPE + (int)scope).
-    static constexpr int ITEM_CONTIGUOUS = 0, ITEM_SCOPE = 1;
+    // (ITEM_SCOPE + (int)scope), then the Snap checkbox.
+    static constexpr int ITEM_CONTIGUOUS = 0, ITEM_SCOPE = 1, ITEM_SNAP = ITEM_SCOPE + SCOPE_COUNT;
+    static constexpr int ITEM_COUNT = ITEM_SNAP + 1;
 
     // The bar on a screen `sw` pixels wide.
     static SDL_Rect bar(int sw);
@@ -102,7 +105,7 @@ struct PropertyBar {
 
     // `hover`: the item under the mouse, -1 if none.
     static void draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, FillScope scope,
-                     int hover);
+                     bool snap, int hover);
 };
 
 // Top-left HUD (right of the toolbox, under the property bar): zoom level and the current brush

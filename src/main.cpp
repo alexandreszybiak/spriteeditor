@@ -22,17 +22,22 @@
 //            after the current one and shows it), and the frame counter. Previous, next and +
 //            stop playback. A tap of Space (pressed and released without panning) stops every
 //            viewer if any is playing, else plays them all
-//   Tools:   toolbox on the left edge; V: select, B: brush, E: eraser, T: tile edit, O: offset,
+//   Tools:   toolbox on the left edge; V: select / move, B: brush, E: eraser, T: tile edit, O: offset,
 //            F: paint bucket. The property bar along the top shows the current tool and its
 //            options
 //   View:    G hides or shows the grids (world and tile), window frames and the
 //            selection outline, to see the pixels alone
-//   Select:  left-click a tileset or tilemap's pixels to make it the current selection; clicks
-//            on transparent pixels go through to the windows underneath, on nothing deselect.
+//   Select:  with select / move, left-click a window's title bar or its pixels to make it the
+//            current selection; clicks on transparent pixels go through to the windows
+//            underneath, on nothing deselect.
 //            With any tool, a left-click on a window's frame (title bar or border) selects it
+//   Move:    only with select / move: left-drag a window by its title bar or its pixels (same
+//            rule as Select for which window) to move it; it keeps its place in the layer order.
+//            With Snap checked in the property bar (the default), its corner snaps to multiples
+//            of its tile size; unchecked, it moves by single pixels
 //   Resize:  with any tool, left-drag the left, right or bottom border of a tileset or tilemap,
 //            or the top edge of its title bar (or just outside the frame; near a corner, both
-//            edges) to resize it by whole tiles; the rest of the title bar still moves it.
+//            edges) to resize it by whole tiles.
 //            Its content stays in place in the world: what falls outside is cropped (shown in
 //            red while dragging), new space is empty. Esc cancels the drag. If anything would be
 //            lost (tiles with pixels, cells showing a tile, or tilemap cells / viewer frames
@@ -189,6 +194,7 @@ int main(int, char**) {
     Tool tool = Tool::Brush;
     bool fillContiguous = true;  // Fill: only the connected area (property bar checkbox)
     FillScope fillScope = FillScope::TileSet;  // Fill: what it may reach (property bar radio buttons)
+    bool moveSnap = true;  // Select / Move: windows move by whole tiles (property bar checkbox)
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
     int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
@@ -727,7 +733,9 @@ int main(int, char**) {
                 if (PropertyBar::contains(mx, my, w)) {  // so does the property bar
                     int item = PropertyBar::itemAt(tool, mx, my);
                     if (e.button.button != SDL_BUTTON_LEFT || item < 0) break;
-                    if (item == PropertyBar::ITEM_CONTIGUOUS) {
+                    if (item == PropertyBar::ITEM_SNAP) {
+                        moveSnap = !moveSnap;
+                    } else if (item == PropertyBar::ITEM_CONTIGUOUS) {
                         if (fillScope != FillScope::All) fillContiguous = !fillContiguous;
                     } else {
                         fillScope = (FillScope)(item - PropertyBar::ITEM_SCOPE);
@@ -768,13 +776,21 @@ int main(int, char**) {
                         beginResize(hit.index, hit.edges, mx, my);
                         break;
                     }
-                    if (tool == Tool::Select && !onFrame) {
-                        // Select by content pixels, through transparent ones; leaves the window
-                        // order alone so a window underneath can be selected without raising it.
-                        int px, py;
-                        worldPixel(mx, my, px, py);
-                        int i = pickWindow(tilesets, px, py);
-                        selection = i >= 0 ? WindowRef{tilesets[i].kind, tilesets[i].id} : WindowRef{};
+                    if (tool == Tool::Move) {
+                        // Select by the frame, else by content pixels, through transparent ones,
+                        // and drag what was selected to move it. Leaves the window order alone,
+                        // so a window underneath can be selected and moved without raising it.
+                        int i = hit.index;
+                        if (!onFrame) {
+                            int px, py;
+                            worldPixel(mx, my, px, py);
+                            i = pickWindow(tilesets, px, py);
+                            selection = i >= 0 ? WindowRef{tilesets[i].kind, tilesets[i].id} : WindowRef{};
+                        }
+                        if (i >= 0) {
+                            dragTarget = i;
+                            anchorDrag(mx, my);
+                        }
                         break;
                     }
                     if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::TileEdit ||
@@ -816,11 +832,7 @@ int main(int, char**) {
                         }
                     }
                     if (hit.index < 0) break;
-                    // The window keeps its place in the layer order.
-                    if (hit.part == Part::Title) {
-                        dragTarget = hit.index;
-                        anchorDrag(mx, my);
-                    } else if (hit.part == Part::Body) {
+                    if (hit.part == Part::Body) {
                         Tileset& t = tilesets[hit.index];
                         int px, py;
                         worldPixel(mx, my, px, py);
@@ -867,13 +879,15 @@ int main(int, char**) {
                     cam.x -= e.motion.xrel / (float)cam.zoom;
                     cam.y -= e.motion.yrel / (float)cam.zoom;
                 } else if (dragTarget >= 0) {
-                    // Follow the mouse, snapping the corner to multiples of the window's own tile
-                    // size (its tileset's, for a tilemap or viewer) so its cells line up.
+                    // Follow the mouse, with Snap snapping the corner to multiples of the window's
+                    // own tile size (its tileset's, for a tilemap or viewer) so its cells line
+                    // up; without, to whole world pixels.
                     Tileset& t = tilesets[dragTarget];
                     float nx = dragTileX + (e.motion.x - dragMouseX) / (float)cam.zoom;
                     float ny = dragTileY + (e.motion.y - dragMouseY) / (float)cam.zoom;
-                    t.x = (int)(std::round(nx / t.tile) * t.tile);
-                    t.y = (int)(std::round(ny / t.tile) * t.tile);
+                    const int step = moveSnap ? t.tile : 1;
+                    t.x = (int)(std::round(nx / step) * step);
+                    t.y = (int)(std::round(ny / step) * step);
                 } else if (resizeTarget >= 0) {
                     updateResize(e.motion.x, e.motion.y);
                 } else if (paintTarget >= 0) {
@@ -925,7 +939,7 @@ int main(int, char**) {
                     if (!e.key.repeat) spaceTap = true;
                     spaceHeld = true;
                     break;
-                case SDLK_v:      setTool(Tool::Select); break;
+                case SDLK_v:      setTool(Tool::Move); break;
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
@@ -1058,7 +1072,7 @@ int main(int, char**) {
         bool paintBlocked = aim && paintTool && !overTileset;
         // Select: the window a click would select (by its frame, else by its content pixels).
         const bool hoverFrame = hover.part == Part::Title || hover.part == Part::Border;
-        int selectHover = tool != Tool::Select || !idle || overUI ? -1
+        int selectHover = tool != Tool::Move || !idle || overUI ? -1
                         : hoverFrame ? hover.index : pickWindow(tilesets, hoverPx, hoverPy);
         bool pickingTile = aim && aim->paintable() && tileTool;   // TileEdit over a tileset
         bool placingTile = aim && tileTool && strokeAim && canPlaceOn(*aim);  // over a tilemap it can place on
@@ -1074,14 +1088,15 @@ int main(int, char**) {
                          : (panButton || spaceHeld || dragTarget >= 0) ? panCursor
                          : resizeTarget >= 0 ? resizeCursor(resizeEdges)
                          : hover.edges ? resizeCursor(hover.edges)
-                         : hover.part == Part::Title ? grabCursor
+                         : selectHover >= 0 ? grabCursor  // select / move: a drag moves it
                          : offsetSet && offsetShown >= 0 ? panCursor
                          : tileBlocked || paintBlocked || offsetBlocked ? noCursor
                          : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
         if (want != curCursor) { SDL_SetCursor(want); curCursor = want; }
         int activeFrame = dragTarget >= 0 ? dragTarget
                         : resizeTarget >= 0 ? resizeTarget
-                        : hover.part == Part::Title || hover.edges ? hover.index : -1;
+                        : hover.edges || (tool == Tool::Move && hover.part == Part::Title)
+                        ? hover.index : -1;
 
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(renderer, 30, 30, 36, 255);
@@ -1221,7 +1236,7 @@ int main(int, char**) {
         int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
         int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
-        PropertyBar::draw(renderer, w, tool, fillContiguous, fillScope,
+        PropertyBar::draw(renderer, w, tool, fillContiguous, fillScope, moveSnap,
                           !menu.open && !modal ? PropertyBar::itemAt(tool, mx, my) : -1);
         int layerHover = !menu.open && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
