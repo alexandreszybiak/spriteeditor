@@ -57,6 +57,10 @@
 //   Offset:  left-drag inside a tile of a tileset to shift that tile's pixels with the mouse,
 //            wrapping around within the tile; the rest of the tileset is untouched (same rule
 //            as Paint for which tileset it acts on)
+//   Undo:    Ctrl+Z takes back the last change to the windows (painting, filling, tiles placed,
+//            moving, resizing, adding, deleting, renaming, reordering, viewer frames added); a
+//            stroke or drag is one change. Ctrl+Y or Ctrl+Shift+Z redoes it. Up to MAX_UNDO
+//            changes; the view, selection, tools and colors are not undone
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
 //            name, position, order) to
 //            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
@@ -76,6 +80,7 @@
 #include "config.h"
 #include "dialogs.h"
 #include "grid.h"
+#include "history.h"
 #include "layers_panel.h"
 #include "menu.h"
 #include "save.h"
@@ -158,6 +163,9 @@ int main(int, char**) {
     };
     // The windows as last loaded or saved: quitting asks first when they differ from it.
     std::vector<unsigned char> savedSnapshot = projectSnapshot(tilesets);
+    History history;  // Ctrl+Z / Ctrl+Y
+    history.reset(tilesets);
+    bool historyPending = false;  // a click or key may have changed the windows since the last commit
     ContextMenu menu;
     LayersPanel layers;
     NewTilesetDialog dialog;
@@ -312,6 +320,29 @@ int main(int, char**) {
         }
     };
 
+    // Ctrl+Z / Ctrl+Y: step back or forward through the history, between strokes and drags.
+    auto stepHistory = [&](bool redo) {
+        if (paintTarget >= 0 || dragTarget >= 0 || resizeTarget >= 0 || layers.pressed >= 0) return;
+        history.commit(tilesets);  // a change not recorded yet is the one to undo
+        historyPending = false;
+        if (!(redo ? history.canRedo() : history.canUndo())) return;
+        if (!(redo ? history.redo(renderer, tilesets) : history.undo(renderer, tilesets))) {
+            flashStatus(redo ? "REDO FAILED" : "UNDO FAILED", true);
+            return;
+        }
+        menu.open = false;
+        if (findWindow(tilesets, selection) < 0) selection = WindowRef{};
+        const Tileset* picked = findTileset(tilesets, pickTileset);
+        if (!picked || pickTile >= picked->tileCount()) { pickTileset = 0; pickTile = -1; }
+        layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
+        // New windows take the next free id, so redone windows keep theirs.
+        nextTilesetId = nextTileMapId = nextViewerId = 1;
+        for (const Tileset& t : tilesets) {
+            int& next = t.paintable() ? nextTilesetId : t.isMap() ? nextTileMapId : nextViewerId;
+            next = SDL_max(next, t.id + 1);
+        }
+    };
+
     // Switching tools ends the current stroke, so it never continues with another tool.
     auto setTool = [&](Tool t) { tool = t; paintTarget = -1; };
 
@@ -407,6 +438,9 @@ int main(int, char**) {
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            // Changes come from clicks and keys (a stroke or drag ends with a button release).
+            if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP || e.type == SDL_KEYDOWN)
+                historyPending = true;
             if (quitDialog.open) {  // modal too, same rules as the dialogs below
                 using Action = QuitDialog::Action;
                 Action act = Action::None;
@@ -815,6 +849,12 @@ int main(int, char**) {
                 case SDLK_s:
                     if (e.key.keysym.mod & KMOD_CTRL) saveNow();
                     break;
+                case SDLK_z:
+                    if (e.key.keysym.mod & KMOD_CTRL) stepHistory(e.key.keysym.mod & KMOD_SHIFT);
+                    break;
+                case SDLK_y:
+                    if (e.key.keysym.mod & KMOD_CTRL) stepHistory(true);
+                    break;
                 case SDLK_F2: {  // rename the current layer in the layers panel
                     int i = findWindow(tilesets, selection);
                     if (i >= 0) {
@@ -878,6 +918,12 @@ int main(int, char**) {
         if (modal) {  // the dialog takes the button release
             layers.cancelPress();
             resizeTarget = -1;
+        }
+        // Record a change once it is over: not during a stroke, drag, rename or dialog.
+        if (historyPending && !modal && !layers.renaming && paintTarget < 0 && dragTarget < 0 &&
+            resizeTarget < 0 && layers.pressed < 0) {
+            history.commit(tilesets);
+            historyPending = false;
         }
         // Up/Down belong to the dialog; arrows type nothing while renaming, but still don't pan.
         float pan = modal || layers.renaming ? 0 : KEY_PAN_SPEED * dt / cam.zoom;
