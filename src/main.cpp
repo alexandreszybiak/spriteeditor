@@ -488,7 +488,7 @@ int main(int, char**) {
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     Hit hit = hitTest(tilesets, cam, mx, my);
                     // A click on a window's frame (title bar or border) selects it, with any
-                    // tool; it then raises the window as below, and the title bar drags it.
+                    // tool, without changing the layer order; the title bar drags it.
                     const bool onFrame = hit.part == Part::Title || hit.part == Part::Border;
                     if (onFrame)
                         selection = WindowRef{tilesets[hit.index].kind, tilesets[hit.index].id};
@@ -518,15 +518,12 @@ int main(int, char**) {
                         }
                     }
                     if (hit.index < 0) break;
-                    // Clicking anywhere on a window brings it to the front.
-                    std::rotate(tilesets.begin() + hit.index, tilesets.begin() + hit.index + 1,
-                                tilesets.end());
-                    int top = (int)tilesets.size() - 1;
+                    // The window keeps its place in the layer order.
                     if (hit.part == Part::Title) {
-                        dragTarget = top;
+                        dragTarget = hit.index;
                         anchorDrag(mx, my);
                     } else if (hit.part == Part::Body) {
-                        Tileset& t = tilesets[top];
+                        Tileset& t = tilesets[hit.index];
                         int px, py;
                         worldPixel(mx, my, px, py);
                         if (tool == Tool::TileEdit && t.paintable()) {  // pick the tile under the mouse
