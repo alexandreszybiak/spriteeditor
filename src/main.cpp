@@ -68,6 +68,8 @@
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
 //            The selection can be painted even where other windows cover it; another window
 //            only where no other window overlaps it, which makes it the current selection
+//   Line:    with the brush, hold Shift when pressing the button: the drag previews a straight
+//            line from there to the mouse, painted on release. Esc cancels it. Same rules as Paint
 //   Fill:    left-click with the paint bucket gives the brush color to the pixels the same color
 //            as the one clicked (all fully transparent pixels count as one color): with
 //            Contiguous checked in the property bar (the default), those connected to it up,
@@ -314,6 +316,10 @@ int main(int, char**) {
     int rightStartX = 0, rightStartY = 0;
     int paintTarget = -1;          // tileset being painted, -1 if not painting
     int lastPx = 0, lastPy = 0;    // last painted world pixel
+    // Brush with Shift: the stroke on `paintTarget` is a straight line from this world pixel to
+    // the mouse, only previewed until the button is released.
+    bool lineStroke = false;
+    int lineStartX = 0, lineStartY = 0;
     // Offset tool, while dragging in tileset `paintTarget`: the tile being shifted, the world
     // pixel the drag started on, and the tile's pixels as they were then (the shift is always
     // applied to these, so dragging back restores the tile exactly).
@@ -998,11 +1004,13 @@ int main(int, char**) {
                             Tileset& t = tilesets[target];
                             selection = WindowRef{t.kind, t.id};
                             paintTarget = target;
+                            lineStroke = tool == Tool::Brush && (SDL_GetModState() & KMOD_SHIFT);
                             if (tool == Tool::Offset) {  // remember the tile as it is now
                                 offsetTile = t.tileIndexAt(px, py);
                                 offsetOriginal = t.tilePixels(offsetTile);
                                 offsetStartX = px; offsetStartY = py;
                             }
+                            else if (lineStroke) { lineStartX = px; lineStartY = py; }
                             else if (tool == Tool::TileEdit) t.lineCells(px, py, px, py, pickTile);
                             else                             paintPixels(t, px, py, px, py);
                             lastPx = px; lastPy = py;
@@ -1048,6 +1056,11 @@ int main(int, char**) {
                     }
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     if (resizeTarget >= 0) finishResize();
+                    if (paintTarget >= 0 && lineStroke) {  // paint the line previewed
+                        int px, py;
+                        worldPixel(e.button.x, e.button.y, px, py);
+                        paintPixels(tilesets[paintTarget], lineStartX, lineStartY, px, py);
+                    }
                     paintTarget = -1;
                     dragTarget = -1;
                     layers.release(tilesets, e.button.y);
@@ -1078,7 +1091,7 @@ int main(int, char**) {
                     t.y = (int)(std::round(ny / step) * step);
                 } else if (resizeTarget >= 0) {
                     updateResize(e.motion.x, e.motion.y);
-                } else if (paintTarget >= 0) {
+                } else if (paintTarget >= 0 && !lineStroke) {
                     int px, py;
                     worldPixel(e.motion.x, e.motion.y, px, py);
                     Tileset& t = tilesets[paintTarget];
@@ -1140,6 +1153,7 @@ int main(int, char**) {
                 case SDLK_ESCAPE:
                     if (menu.open) menu.open = false;
                     else if (resizeTarget >= 0) resizeTarget = -1;  // cancel the resize drag
+                    else if (paintTarget >= 0 && lineStroke) paintTarget = -1;  // or the line
                     else requestLeave(Leave::Quit);
                     break;
                 case SDLK_SPACE:
@@ -1434,6 +1448,18 @@ int main(int, char**) {
                 drawResizePreview(i, resizeDialog.x, resizeDialog.y, resizeDialog.cols, resizeDialog.rows);
         }
 
+        if (paintTarget >= 0 && lineStroke) {  // the pixels releasing the button would paint
+            const Tileset& t = tilesets[paintTarget];
+            const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, brushColor.r, brushColor.g, brushColor.b, brushColor.a);
+            Tileset::forLine(lineStartX, lineStartY, hoverPx, hoverPy, [&](int px, int py) {
+                int tx, ty;
+                if (t.paintable() ? !t.contains(px, py) : !t.sourcePixel(px, py, source, tx, ty)) return;
+                SDL_Rect rc = worldRect(cam, px, py, 1, 1);
+                SDL_RenderFillRect(renderer, &rc);
+            });
+        }
         if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
             SDL_Color c = tool == Tool::Eraser ? SDL_Color{255, 255, 255, 255} : brushColor;
