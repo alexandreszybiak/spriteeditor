@@ -32,11 +32,11 @@ static bool sameColor(SDL_Color a, SDL_Color b) {
 void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSwatch,
                    SDL_Color brush) {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_Rect bar{0, 0, W, sh};
+    SDL_Rect bar{0, MENU_BAR_H, W, sh - MENU_BAR_H};
     SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
     SDL_RenderFillRect(r, &bar);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 30);  // edge against the canvas
-    SDL_RenderDrawLine(r, W - 1, 0, W - 1, sh - 1);
+    SDL_RenderDrawLine(r, W - 1, MENU_BAR_H, W - 1, sh - 1);
 
     for (int i = 0; i < COUNT; ++i) {
         SDL_Rect b = button(i);
@@ -88,7 +88,7 @@ void Toolbox::draw(SDL_Renderer* r, int sh, Tool current, int hover, int hoverSw
 }
 
 SDL_Rect PropertyBar::bar(int sw) {
-    return SDL_Rect{Toolbox::W, 0, SDL_max(0, sw - Toolbox::W - LayersPanel::W), H};
+    return SDL_Rect{Toolbox::W, Y, SDL_max(0, sw - Toolbox::W - LayersPanel::W), H};
 }
 
 static int toolIndex(Tool t) {
@@ -109,7 +109,7 @@ static int optionsX(Tool current) {
 // Clickable area of a control (checkbox or radio button) at x with its label.
 static SDL_Rect controlRect(int x, const char* label) {
     using P = PropertyBar;
-    return SDL_Rect{x - 4, (P::H - P::BOX) / 2 - 4, P::BOX + 6 + textWidth(label) + 8, P::BOX + 8};
+    return SDL_Rect{x - 4, P::Y + (P::H - P::BOX) / 2 - 4, P::BOX + 6 + textWidth(label) + 8, P::BOX + 8};
 }
 
 SDL_Rect PropertyBar::itemRect(Tool current, int item) {
@@ -158,7 +158,7 @@ static void drawCheckbox(SDL_Renderer* r, Tool current, int item, const char* la
         SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
         SDL_RenderFillRect(r, &area);
     }
-    SDL_Rect box{area.x + 4, (P::H - P::BOX) / 2, P::BOX, P::BOX};
+    SDL_Rect box{area.x + 4, P::Y + (P::H - P::BOX) / 2, P::BOX, P::BOX};
     if (checked) {
         if (enabled) SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
         else         SDL_SetRenderDrawColor(r, 70, 76, 96, 255);
@@ -172,7 +172,7 @@ static void drawCheckbox(SDL_Renderer* r, Tool current, int item, const char* la
     }
     SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
     SDL_RenderDrawRect(r, &box);
-    drawText(r, label, box.x + P::BOX + 6, (P::H - TEXT_H) / 2);
+    drawText(r, label, box.x + P::BOX + 6, P::Y + (P::H - TEXT_H) / 2);
 }
 
 void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, FillScope scope,
@@ -184,12 +184,12 @@ void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, F
     SDL_SetRenderDrawColor(r, 255, 255, 255, 30);  // edge against the canvas
     SDL_RenderDrawLine(r, b.x, b.y + b.h - 1, b.x + b.w - 1, b.y + b.h - 1);
 
-    const int textY = (H - TEXT_H) / 2;
+    const int textY = Y + (H - TEXT_H) / 2;
     SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
     drawText(r, Toolbox::NAMES[toolIndex(current)], b.x + PAD, textY);
     const int sepX = optionsX(current) - PAD - 1;
     SDL_SetRenderDrawColor(r, 255, 255, 255, 40);
-    SDL_RenderDrawLine(r, sepX, 6, sepX, H - 7);
+    SDL_RenderDrawLine(r, sepX, Y + 6, sepX, Y + H - 7);
 
     if (current == Tool::Move)
         drawCheckbox(r, current, ITEM_SNAP, SNAP, snap, true, hover);
@@ -201,7 +201,7 @@ void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, F
         SDL_Rect area = itemRect(current, ITEM_CONTIGUOUS);
         const int sep2X = area.x + area.w + PAD;
         SDL_SetRenderDrawColor(r, 255, 255, 255, 40);
-        SDL_RenderDrawLine(r, sep2X, 6, sep2X, H - 7);
+        SDL_RenderDrawLine(r, sep2X, Y + 6, sep2X, Y + H - 7);
 
         for (int i = 0; i < SCOPE_COUNT; ++i) {  // radio buttons
             SDL_Rect a = itemRect(current, ITEM_SCOPE + i);
@@ -209,7 +209,7 @@ void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, F
                 SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
                 SDL_RenderFillRect(r, &a);
             }
-            const int bx = a.x + 4, by = (H - BOX) / 2;
+            const int bx = a.x + 4, by = Y + (H - BOX) / 2;
             SDL_SetRenderDrawColor(r, 230, 230, 235, 255);  // ring
             fillDisc(r, bx, by, BOX);
             SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
@@ -230,7 +230,7 @@ void drawHud(SDL_Renderer* r, int zoom, SDL_Color brush, bool tileTool,
     if (!tileTool)    std::snprintf(label, sizeof label, "ZOOM %dx", zoom);
     else if (pickSrc) std::snprintf(label, sizeof label, "ZOOM %dx  TILE %d", zoom, pickIndex);
     else              std::snprintf(label, sizeof label, "ZOOM %dx  PICK A TILE", zoom);
-    const int pad = 6, margin = 10, textH = TEXT_H, top = PropertyBar::H + margin;
+    const int pad = 6, margin = 10, textH = TEXT_H, top = PropertyBar::Y + PropertyBar::H + margin;
     int textW = textWidth(label);
     int swatch = textH;
     SDL_Rect bg{Toolbox::W + margin, top, textW + 3 * pad + swatch, textH + 2 * pad};

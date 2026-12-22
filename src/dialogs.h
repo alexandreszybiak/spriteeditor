@@ -163,21 +163,23 @@ struct ResizeDialog {
     void draw(SDL_Renderer* r, int sw, int sh) const;
 };
 
-// Modal "Quit" dialog, shown when quitting with unsaved changes: save then quit (Enter), quit
-// without saving, or go back to editing (Esc).
+// Modal dialog shown when quitting, or leaving the project for a new or another one, with
+// unsaved changes: save first (Enter), go on without saving, or go back to editing (Esc).
 struct QuitDialog {
+    enum class Reason { Quit, New, Open };  // what the user asked for
     enum class Action { None, Save, Discard, Cancel };
     enum Button { NO_BUTTON = -1, SAVE = 0, DISCARD = 1, CANCEL = 2 };
     // Layout, in screen pixels.
     static constexpr int W = 480, PAD = 16, LINE_H = 28, BTN_W = 120, BTN_H = 32;
 
     bool open = false;
+    Reason reason = Reason::Quit;
     int hover = NO_BUTTON;
 
     struct Layout { SDL_Rect box, title, line[2], button[3]; };
     static Layout layout(int sw, int sh);
 
-    void show() { open = true; hover = NO_BUTTON; }
+    void show(Reason why) { open = true; reason = why; hover = NO_BUTTON; }
     void close() { open = false; }
 
     Action onKey(SDL_Keycode key);

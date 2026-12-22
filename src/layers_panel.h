@@ -12,6 +12,8 @@ struct LayersPanel {
     static constexpr int PAD = 8;
     static constexpr int ROW_H = TEXT_H + 2 * PAD;  // one layer per row
     static constexpr int HEADER_H = ROW_H;          // "LAYERS" title above the list
+    static constexpr int TOP = MENU_BAR_H;          // the panel starts under the menu bar
+    static constexpr int LIST_Y = TOP + HEADER_H;   // first row
     static constexpr int CHIP = TEXT_H;             // kind color square before the name
 
     // Widest name (screen px) that fits in a row after the kind chip, with room for the caret.
@@ -60,7 +62,7 @@ struct LayersPanel {
               int hover, int selected, int my);
 
 private:
-    static int visibleRows(int sh) { return SDL_max(0, (sh - HEADER_H) / ROW_H); }
+    static int visibleRows(int sh) { return SDL_max(0, (sh - LIST_Y) / ROW_H); }
     // The gap between rows nearest screen y `sy`, as the row it comes before (0: above the
     // first row, count: below the last).
     int gapAt(int sy, int count) const;

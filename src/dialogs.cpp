@@ -612,11 +612,15 @@ QuitDialog::Action QuitDialog::onClick(int sx, int sy, int sw, int sh) {
 void QuitDialog::draw(SDL_Renderer* r, int sw, int sh) const {
     const Layout l = layout(sw, sh);
     const int textH = TEXT_H;
-    drawDialogFrame(r, sw, sh, l.box, l.title, "Quit");
+    const char* title = reason == Reason::New ? "New Project"
+                      : reason == Reason::Open ? "Open Project" : "Quit";
+    const char* text = reason == Reason::New ? "Save changes before starting a new project"
+                     : reason == Reason::Open ? "Save changes before opening another project"
+                     : "Save changes before quitting";
+    drawDialogFrame(r, sw, sh, l.box, l.title, title);
 
     SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
-    drawText(r, "Save changes before quitting", l.line[0].x,
-             l.line[0].y + (LINE_H - textH) / 2);
+    drawText(r, text, l.line[0].x, l.line[0].y + (LINE_H - textH) / 2);
     SDL_SetRenderDrawColor(r, 160, 160, 170, 255);
     drawText(r, "Unsaved changes are lost otherwise", l.line[1].x,
              l.line[1].y + (LINE_H - textH) / 2);

@@ -6,7 +6,7 @@
 #include <cstdlib>
 
 int LayersPanel::gapAt(int sy, int count) const {
-    float pos = (sy - HEADER_H) / (float)ROW_H + scroll;
+    float pos = (sy - LIST_Y) / (float)ROW_H + scroll;
     return SDL_max(0, SDL_min(count, (int)std::floor(pos + 0.5f)));
 }
 
@@ -32,8 +32,8 @@ bool LayersPanel::release(std::vector<Tileset>& sets, int sy) {
 }
 
 int LayersPanel::layerAt(int sx, int sy, int sw, int sh, int count) const {
-    if (!contains(sx, sw) || sy < HEADER_H || sy >= sh) return -1;
-    int row = (sy - HEADER_H) / ROW_H + scroll;
+    if (!contains(sx, sw) || sy < LIST_Y || sy >= sh) return -1;
+    int row = (sy - LIST_Y) / ROW_H + scroll;
     return row < count ? count - 1 - row : -1;
 }
 
@@ -88,27 +88,27 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
     const int x0 = sw - W;
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_Rect bar{x0, 0, W, sh};
+    SDL_Rect bar{x0, TOP, W, sh - TOP};
     SDL_SetRenderDrawColor(r, 40, 40, 48, 255);
     SDL_RenderFillRect(r, &bar);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 30);  // edge against the canvas
-    SDL_RenderDrawLine(r, x0, 0, x0, sh - 1);
+    SDL_RenderDrawLine(r, x0, TOP, x0, sh - 1);
 
     SDL_SetRenderDrawColor(r, 160, 160, 172, 255);
-    drawText(r, "LAYERS", x0 + PAD, PAD);
+    drawText(r, "LAYERS", x0 + PAD, TOP + PAD);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 30);
-    SDL_RenderDrawLine(r, x0 + 1, HEADER_H - 1, sw - 1, HEADER_H - 1);
+    SDL_RenderDrawLine(r, x0 + 1, LIST_Y - 1, sw - 1, LIST_Y - 1);
 
     if (count == 0) {
         SDL_SetRenderDrawColor(r, 110, 110, 122, 255);
-        drawText(r, "NONE", x0 + PAD, HEADER_H + PAD);
+        drawText(r, "NONE", x0 + PAD, LIST_Y + PAD);
         return;
     }
 
-    SDL_Rect clip{x0 + 1, HEADER_H, W - 1, sh - HEADER_H};
+    SDL_Rect clip{x0 + 1, LIST_Y, W - 1, sh - LIST_Y};
     SDL_RenderSetClipRect(r, &clip);
     for (int row = scroll; row < count; ++row) {
-        int y = HEADER_H + (row - scroll) * ROW_H;
+        int y = LIST_Y + (row - scroll) * ROW_H;
         if (y >= sh) break;
         int i = count - 1 - row;
         const Tileset& t = sets[i];
@@ -153,7 +153,7 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
         int row = count - 1 - pressed;
         int gap = gapAt(my, count);
         if (gap != row && gap != row + 1) {
-            int y = HEADER_H + (gap - scroll) * ROW_H;
+            int y = LIST_Y + (gap - scroll) * ROW_H;
             SDL_Rect line{x0 + 1, y - 1, W - 1, 3};
             SDL_SetRenderDrawColor(r, SELECT_COLOR.r, SELECT_COLOR.g, SELECT_COLOR.b, 255);
             SDL_RenderFillRect(r, &line);

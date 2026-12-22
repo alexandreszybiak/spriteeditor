@@ -7,6 +7,7 @@
 //   fill_contiguous=1
 //   fill_scope=tileset      (tile, tileset or all)
 //   move_snap=1
+//   project=C:\Art\hero.sprs   (UTF-8; left out for the default project)
 // Unknown keys and bad values are ignored, so older and newer versions can share it.
 
 static const char* const SCOPE_KEYS[PropertyBar::SCOPE_COUNT] = {"tile", "tileset", "all"};
@@ -29,7 +30,7 @@ ToolSettings loadToolSettings() {
     if (path.empty()) return s;
     FILE* f = std::fopen(path.c_str(), "r");
     if (!f) return s;  // first run: no file yet
-    char line[256];
+    char line[4096];
     while (std::fgets(line, sizeof line, f)) {
         line[std::strcspn(line, "\r\n")] = '\0';
         char* eq = std::strchr(line, '=');
@@ -40,6 +41,8 @@ ToolSettings loadToolSettings() {
             s.fillContiguous = value == "1";
         } else if (key == "move_snap" && (value == "0" || value == "1")) {
             s.moveSnap = value == "1";
+        } else if (key == "project") {
+            s.project = value;
         } else if (key == "fill_scope") {
             for (int i = 0; i < PropertyBar::SCOPE_COUNT; ++i)
                 if (value == SCOPE_KEYS[i]) s.fillScope = (FillScope)i;
@@ -59,6 +62,7 @@ bool saveToolSettings(const ToolSettings& s) {
     }
     std::fprintf(f, "fill_contiguous=%d\nfill_scope=%s\nmove_snap=%d\n", s.fillContiguous ? 1 : 0,
                  SCOPE_KEYS[(int)s.fillScope], s.moveSnap ? 1 : 0);
+    if (!s.project.empty()) std::fprintf(f, "project=%s\n", s.project.c_str());
     bool ok = std::fclose(f) == 0;
     if (!ok) std::fprintf(stderr, "Cannot write %s\n", path.c_str());
     return ok;

@@ -1,4 +1,4 @@
-// Right-click context menu.
+// Right-click context menu, and the File / Edit menu bar along the top.
 #pragma once
 #include <SDL.h>
 #include "config.h"
@@ -17,4 +17,45 @@ struct ContextMenu {
     void show(int sx, int sy, int worldX, int worldY, int sw, int sh);
     int itemAt(int sx, int sy) const;
     void draw(SDL_Renderer* r) const;
+};
+
+// What an item of the menu bar does.
+enum class MenuAction { None, New, Open, Save, SaveAs, Undo, Redo };
+
+// Application menu bar along the top edge of the screen, above everything else: File and Edit.
+// Pressing a title opens its menu; releasing the button on an item runs it, so both click-click
+// and press-drag-release work.
+struct MenuBar {
+    static constexpr int PAD = 10;                      // screen pixels, either side of a title
+    static constexpr int ITEM_H = TEXT_H + 2 * 8;
+    static constexpr int MENU_COUNT = 2, MAX_ITEMS = 4;
+    struct Item { const char* label; const char* shortcut; MenuAction action; };
+    struct Menu { const char* title; int count; Item items[MAX_ITEMS]; };
+    static constexpr Menu MENUS[MENU_COUNT] = {
+        {"File", 4, {{"New", "Ctrl+N", MenuAction::New},
+                     {"Open...", "Ctrl+O", MenuAction::Open},
+                     {"Save", "Ctrl+S", MenuAction::Save},
+                     {"Save As...", "Ctrl+Shift+S", MenuAction::SaveAs}}},
+        {"Edit", 2, {{"Undo", "Ctrl+Z", MenuAction::Undo},
+                     {"Redo", "Ctrl+Y", MenuAction::Redo}}},
+    };
+
+    int open = -1;  // index of the menu shown, -1 if none
+
+    bool isOpen() const { return open >= 0; }
+    void close() { open = -1; }
+
+    static bool contains(int sy) { return sy >= 0 && sy < MENU_BAR_H; }
+    static SDL_Rect titleRect(int menu);
+    // Index of the title under screen point (sx, sy), -1 if none.
+    static int titleAt(int sx, int sy);
+    // The open menu's box, and the index of its item under screen point (sx, sy), -1 if none.
+    SDL_Rect box() const;
+    int itemAt(int sx, int sy) const;
+    // The action of that item, None if there is none.
+    MenuAction actionAt(int sx, int sy) const;
+
+    // (mx, my): the mouse, for highlights, when `hover` allows them. Undo and Redo are dimmed
+    // when there is nothing to undo or redo.
+    void draw(SDL_Renderer* r, int sw, int mx, int my, bool hover, bool canUndo, bool canRedo) const;
 };

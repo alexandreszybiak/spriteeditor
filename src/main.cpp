@@ -1,5 +1,8 @@
 // SpriteEditor: infinite grid canvas with pan, zoom and pixel tilesets you can paint in.
 // Controls:
+//   Menus:   File (New, Open, Save, Save As) and Edit (Undo, Redo) in the menu bar along the top edge;
+//            click a title, then an item, or press, drag and release. Esc or a click elsewhere
+//            closes the menu
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
 //   Zoom:    integer levels 1x-16x; mouse wheel (around the cursor); +/- keys (around screen center)
 //   Pick:    right-click (without dragging) on a window's content: with brush, eraser or paint
@@ -85,9 +88,15 @@
 //            moving, resizing, adding, deleting, renaming, reordering, viewer frames added or
 //            edited); a stroke or drag is one change. Ctrl+Y or Ctrl+Shift+Z redoes it. Up to MAX_UNDO
 //            changes; the view, selection, tools and colors are not undone
+//   New:     Ctrl+N starts an empty project; with unsaved changes a dialog asks first, as for
+//            Quit. It has no file yet: its first save asks for one, as Save As does
+//   Open:    Ctrl+O asks for a project file and opens it in place of the current project; with
+//            unsaved changes a dialog asks first, as for Quit
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
-//            name, position, order) to
-//            saves/project.sprs next to the exe, overwriting the last save; it is loaded at startup
+//            name, position, order) to the project's file, overwriting the last save: at first
+//            saves/project.sprs next to the exe. Ctrl+Shift+S (Save As) asks for another file,
+//            which becomes the project's. The last file opened or saved is loaded at
+//            startup
 //   Quit:    Esc (closes the menu first) or closing the window. With unsaved changes (to the
 //            windows; the view does not count) a dialog asks first: Save (Enter) saves then
 //            quits, Discard quits without saving, Cancel (Esc) goes back to editing
@@ -104,6 +113,7 @@
 #include "config.h"
 #include "details_panel.h"
 #include "dialogs.h"
+#include "file_dialog.h"
 #include "grid.h"
 #include "history.h"
 #include "layers_panel.h"
@@ -167,16 +177,29 @@ int main(int, char**) {
     int nextTilesetId = 1;
     int nextTileMapId = 1;
     int nextViewerId = 1;  // AnimationViewer windows
-    const std::string saveFile = savePath();
+    // Property bar options and the last project file, kept in AppData between runs (saved
+    // whenever one changes).
+    ToolSettings toolSettings = loadToolSettings();
+    std::string projectFile = toolSettings.project;  // what Save writes; empty after New: it asks
     SavedView savedView;
-    if (loadProject(renderer, saveFile, tilesets, savedView, nextTilesetId, nextTileMapId,
-                    nextViewerId)) {
-        std::printf("Loaded %s\n", saveFile.c_str());
-        if (savedView.zoom > 0) {  // put the saved center point at the screen center
-            cam.zoom = savedView.zoom;
-            cam.x = savedView.centerX - w / 2.0f / cam.zoom;
-            cam.y = savedView.centerY - h / 2.0f / cam.zoom;
-        }
+    auto applyView = [&] {  // put the saved center point, if any, at the screen center
+        if (savedView.zoom <= 0) { cam.reset(w, h); return; }
+        cam.zoom = savedView.zoom;
+        cam.x = savedView.centerX - w / 2.0f / cam.zoom;
+        cam.y = savedView.centerY - h / 2.0f / cam.zoom;
+    };
+    auto load = [&] {
+        return loadProject(renderer, projectFile, tilesets, savedView, nextTilesetId,
+                           nextTileMapId, nextViewerId);
+    };
+    bool loaded = !projectFile.empty() && load();
+    if (!loaded) {  // none remembered, or it is gone or unreadable
+        projectFile = savePath();
+        loaded = load();
+    }
+    if (loaded) {
+        std::printf("Loaded %s\n", projectFile.c_str());
+        applyView();
     }
     const char* status = nullptr;  // HUD message after a save, nullptr when none is shown
     bool statusError = false;
@@ -193,6 +216,7 @@ int main(int, char**) {
     history.reset(tilesets);
     bool historyPending = false;  // a click or key may have changed the windows since the last commit
     ContextMenu menu;
+    MenuBar menuBar;
     LayersPanel layers;
     DetailsPanel details;  // along the bottom: the selection, and a viewer's frames
     NewTilesetDialog dialog;
@@ -203,8 +227,6 @@ int main(int, char**) {
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
-    // Property bar options, kept in AppData between runs (saved whenever one changes).
-    const ToolSettings toolSettings = loadToolSettings();
     bool fillContiguous = toolSettings.fillContiguous;  // Fill: only the connected area (checkbox)
     FillScope fillScope = toolSettings.fillScope;  // Fill: what it may reach (radio buttons)
     bool moveSnap = toolSettings.moveSnap;  // Select / Move: windows move by whole tiles (checkbox)
@@ -339,27 +361,111 @@ int main(int, char**) {
         layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
     };
 
-    // Ctrl+S, and Save in the quit dialog: write the save file and say how it went in the HUD.
-    auto saveNow = [&] {
-        SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
-        bool ok = saveProject(saveFile, tilesets, view);
-        if (ok) savedSnapshot = projectSnapshot(tilesets);
-        flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
-        return ok;
-    };
-
-    // Esc or closing the window: quit at once if everything is saved, else ask first.
-    auto requestQuit = [&] {
-        if (layers.renaming) layers.endRename(tilesets, true);  // keep a name being typed
-        if (details.editing) details.endEdit(tilesets, true);  // and a tile index
-        if (projectSnapshot(tilesets) == savedSnapshot) { running = false; return; }
-        dialog.close(); mapDialog.close(); delDialog.close();  // one dialog at a time
-        resizeDialog.close();
-        menu.open = false;
+    // End any stroke, drag or pan: a dialog is about to take the button release.
+    auto endDrags = [&] {
         paintTarget = -1;
         dragTarget = -1;
         resizeTarget = -1;
-        quitDialog.show();
+        panButton = 0;
+        rightDown = false;
+        layers.cancelPress();
+    };
+
+    // `path` is now the project's file: loaded at the next start.
+    auto setProjectFile = [&](const std::string& path) {
+        projectFile = path;
+        // The default file needs no remembering.
+        const std::string remember = path == savePath() ? std::string() : path;
+        if (toolSettings.project == remember) return;
+        toolSettings.project = remember;
+        saveToolSettings(toolSettings);
+    };
+
+    // Write the project to `path`, which becomes its file, and say how it went in the HUD.
+    auto saveTo = [&](const std::string& path) {
+        SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
+        bool ok = saveProject(path, tilesets, view);
+        if (ok) {
+            savedSnapshot = projectSnapshot(tilesets);
+            setProjectFile(path);
+        }
+        flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
+        return ok;
+    };
+    // Save As: ask for the file first. False if canceled or failed.
+    auto saveAs = [&] {
+        endDrags();
+        bool failed = false;
+        std::string path = askSavePath(window, projectFile.empty() ? savePath() : projectFile, failed);
+        if (failed) flashStatus("SAVE FAILED", true);
+        return !path.empty() && saveTo(path);
+    };
+    // Save, also from the unsaved changes dialog. A new project has no file yet: ask for one.
+    auto saveNow = [&] { return projectFile.empty() ? saveAs() : saveTo(projectFile); };
+
+    // Put another project's windows in place of the current ones, saved and with nothing to undo.
+    auto replaceWindows = [&](std::vector<Tileset> windows) {
+        endDrags();
+        for (Tileset& t : tilesets) SDL_DestroyTexture(t.tex);
+        tilesets = std::move(windows);
+        selection = WindowRef{};
+        pickTileset = 0; pickTile = -1;
+        layers.scroll = 0;
+        savedSnapshot = projectSnapshot(tilesets);
+        history.reset(tilesets);
+        historyPending = false;
+    };
+    // Start an empty project, without a file.
+    auto newProject = [&] {
+        replaceWindows({});
+        nextTilesetId = nextTileMapId = nextViewerId = 1;
+        projectFile.clear();
+        cam.reset(w, h);
+    };
+    // Ask for a project file and open it. If canceled or unreadable, the current project stays.
+    auto openProject = [&] {
+        endDrags();
+        bool failed = false;
+        std::string path = askOpenPath(window, projectFile.empty() ? savePath() : projectFile, failed);
+        if (path.empty()) {
+            if (failed) flashStatus("OPEN FAILED", true);
+            return;
+        }
+        std::vector<Tileset> windows;
+        if (!loadProject(renderer, path, windows, savedView, nextTilesetId, nextTileMapId,
+                         nextViewerId)) {
+            flashStatus("OPEN FAILED", true);
+            return;
+        }
+        replaceWindows(std::move(windows));
+        setProjectFile(path);
+        applyView();
+        flashStatus("OPENED", false);
+    };
+
+    // Quit (Esc or closing the window), start a new project or open another: at once if
+    // everything is saved, else ask first.
+    using Leave = QuitDialog::Reason;
+    auto leaveProject = [&](Leave why) {
+        switch (why) {
+        case Leave::Quit: running = false; break;
+        case Leave::New:  newProject(); break;
+        case Leave::Open: openProject(); break;
+        }
+    };
+    auto requestLeave = [&](Leave why) {
+        if (layers.renaming) layers.endRename(tilesets, true);  // keep a name being typed
+        if (details.editing) details.endEdit(tilesets, true);  // and a tile index
+        menuBar.close();
+        if (projectSnapshot(tilesets) == savedSnapshot) {
+            leaveProject(why);
+            return;
+        }
+        dialog.close(); mapDialog.close(); delDialog.close();  // one dialog at a time
+        resizeDialog.close();
+        menu.open = false;
+        endDrags();
+        quitDialog.show(why);
     };
 
     // A click on the details panel's viewer button `b`: play from the current frame, stop on it,
@@ -412,6 +518,19 @@ int main(int, char**) {
         for (const Tileset& t : tilesets) {
             int& next = t.paintable() ? nextTilesetId : t.isMap() ? nextTileMapId : nextViewerId;
             next = SDL_max(next, t.id + 1);
+        }
+    };
+
+    // Run an item of the menu bar.
+    auto runMenuAction = [&](MenuAction action) {
+        switch (action) {
+        case MenuAction::New:    requestLeave(Leave::New); break;
+        case MenuAction::Open:   requestLeave(Leave::Open); break;
+        case MenuAction::Save:   saveNow(); break;
+        case MenuAction::SaveAs: saveAs(); break;
+        case MenuAction::Undo:   stepHistory(false); break;
+        case MenuAction::Redo:   stepHistory(true); break;
+        case MenuAction::None:   break;
         }
     };
 
@@ -531,12 +650,10 @@ int main(int, char**) {
                 case SDL_QUIT: break;  // closing the window again: the dialog is the answer
                 default: consumed = false; break;
                 }
-                if (act == Action::Save) {
-                    if (saveNow()) running = false;  // a failed save stays open, shown in the HUD
+                if (act == Action::Save || act == Action::Discard) {
                     quitDialog.close();
-                } else if (act == Action::Discard) {
-                    running = false;
-                    quitDialog.close();
+                    // A failed (shown in the HUD) or canceled save goes back to editing.
+                    if (act == Action::Discard || saveNow()) leaveProject(quitDialog.reason);
                 } else if (act == Action::Cancel) {
                     quitDialog.close();
                 }
@@ -715,7 +832,7 @@ int main(int, char**) {
 
             switch (e.type) {
             case SDL_QUIT:
-                requestQuit();
+                requestLeave(Leave::Quit);
                 break;
 
             case SDL_WINDOWEVENT:
@@ -732,6 +849,17 @@ int main(int, char**) {
 
             case SDL_MOUSEBUTTONDOWN: {
                 const int mx = e.button.x, my = e.button.y;
+                if (menuBar.isOpen() || MenuBar::contains(my)) {
+                    // The menu bar takes every click over it and, while a menu is open, anywhere:
+                    // a title opens or closes its menu, an item runs on release (see below), and
+                    // the rest dismisses the menu.
+                    if (panButton) break;
+                    menu.open = false;
+                    if (menuBar.itemAt(mx, my) >= 0) break;
+                    int title = e.button.button == SDL_BUTTON_LEFT ? MenuBar::titleAt(mx, my) : -1;
+                    menuBar.open = title == menuBar.open ? -1 : title;
+                    break;
+                }
                 if (menu.open) {
                     // Any click while the menu is open is consumed: run the item or dismiss.
                     if (e.button.button == SDL_BUTTON_LEFT) {
@@ -767,7 +895,10 @@ int main(int, char**) {
                     } else {
                         fillScope = (FillScope)(item - PropertyBar::ITEM_SCOPE);
                     }
-                    saveToolSettings(ToolSettings{fillContiguous, fillScope, moveSnap});
+                    toolSettings.fillContiguous = fillContiguous;
+                    toolSettings.fillScope = fillScope;
+                    toolSettings.moveSnap = moveSnap;
+                    saveToolSettings(toolSettings);
                     break;
                 }
                 if (LayersPanel::contains(mx, w)) {  // so does the layers panel
@@ -895,6 +1026,15 @@ int main(int, char**) {
                         menu.show(e.button.x, e.button.y, px, py, w, h);
                     else
                         pickUnder(e.button.x, e.button.y, px, py);
+                } else if (e.button.button == SDL_BUTTON_LEFT && menuBar.isOpen()) {
+                    MenuAction action = menuBar.actionAt(e.button.x, e.button.y);
+                    if ((action == MenuAction::Undo && !history.canUndo()) ||
+                        (action == MenuAction::Redo && !history.canRedo()))
+                        break;  // dimmed: the menu stays open
+                    if (action != MenuAction::None) {
+                        menuBar.close();
+                        runMenuAction(action);
+                    }
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     if (resizeTarget >= 0) finishResize();
                     paintTarget = -1;
@@ -939,11 +1079,16 @@ int main(int, char**) {
                 }
                 layers.dragTo(e.motion.y);
                 if (menu.open) menu.hover = menu.itemAt(e.motion.x, e.motion.y);
+                if (menuBar.isOpen()) {  // moving to another title opens its menu instead
+                    int title = MenuBar::titleAt(e.motion.x, e.motion.y);
+                    if (title >= 0) menuBar.open = title;
+                }
                 break;
 
             case SDL_MOUSEWHEEL: {
                 int mx, my;
                 SDL_GetMouseState(&mx, &my);
+                if (menuBar.isOpen() || MenuBar::contains(my)) break;
                 if (LayersPanel::contains(mx, w) && !menu.open && !panButton &&
                     paintTarget < 0 && dragTarget < 0 && resizeTarget < 0) {  // scroll the list, not zoom
                     int dy = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
@@ -976,11 +1121,15 @@ int main(int, char**) {
             }
 
             case SDL_KEYDOWN:
+                if (menuBar.isOpen()) {  // any key closes the menu; Esc does only that
+                    menuBar.close();
+                    if (e.key.keysym.sym == SDLK_ESCAPE) break;
+                }
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE:
                     if (menu.open) menu.open = false;
                     else if (resizeTarget >= 0) resizeTarget = -1;  // cancel the resize drag
-                    else requestQuit();
+                    else requestLeave(Leave::Quit);
                     break;
                 case SDLK_SPACE:
                     if (!e.key.repeat) spaceTap = true;
@@ -990,11 +1139,19 @@ int main(int, char**) {
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
-                case SDLK_o:      setTool(Tool::Offset); break;
+                case SDLK_o:
+                    if (!(e.key.keysym.mod & KMOD_CTRL)) setTool(Tool::Offset);
+                    else if (!e.key.repeat)              requestLeave(Leave::Open);
+                    break;
                 case SDLK_f:      setTool(Tool::Fill); break;
                 case SDLK_g:      showChrome = !showChrome; break;
+                case SDLK_n:
+                    if ((e.key.keysym.mod & KMOD_CTRL) && !e.key.repeat) requestLeave(Leave::New);
+                    break;
                 case SDLK_s:
-                    if (e.key.keysym.mod & KMOD_CTRL) saveNow();
+                    if (!(e.key.keysym.mod & KMOD_CTRL) || e.key.repeat) break;
+                    if (e.key.keysym.mod & KMOD_SHIFT) saveAs();
+                    else                               saveNow();
                     break;
                 case SDLK_z:
                     if (e.key.keysym.mod & KMOD_CTRL) stepHistory(e.key.keysym.mod & KMOD_SHIFT);
@@ -1088,9 +1245,10 @@ int main(int, char**) {
         int mx, my, hoverPx, hoverPy;
         SDL_GetMouseState(&mx, &my);
         worldPixel(mx, my, hoverPx, hoverPy);
-        bool idle = !menu.open && !modal && !panButton && !spaceHeld &&
+        const bool menuOpen = menu.open || menuBar.isOpen();
+        bool idle = !menuOpen && !modal && !panButton && !spaceHeld &&
                     dragTarget < 0 && resizeTarget < 0 && paintTarget < 0 && layers.pressed < 0;
-        bool overUI = Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
+        bool overUI = MenuBar::contains(my) || Toolbox::contains(mx) || LayersPanel::contains(mx, w) ||  // side panels
                       PropertyBar::contains(mx, my, w) || DetailsPanel::contains(mx, my, w, h);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         const bool tileTool = tool == Tool::TileEdit;
@@ -1274,17 +1432,19 @@ int main(int, char**) {
             else               SDL_RenderFillRect(renderer, &px);
         }
 
-        int toolHover   = !menu.open && !modal ? Toolbox::buttonAt(mx, my) : -1;
-        int swatchHover = !menu.open && !modal ? Toolbox::swatchAt(mx, my) : -1;
+        int toolHover   = !menuOpen && !modal ? Toolbox::buttonAt(mx, my) : -1;
+        int swatchHover = !menuOpen && !modal ? Toolbox::swatchAt(mx, my) : -1;
         Toolbox::draw(renderer, h, tool, toolHover, swatchHover, brushColor);
         PropertyBar::draw(renderer, w, tool, fillContiguous, fillScope, moveSnap,
-                          !menu.open && !modal ? PropertyBar::itemAt(tool, mx, my) : -1);
-        int layerHover = !menu.open && !modal && !layers.reordering
+                          !menuOpen && !modal ? PropertyBar::itemAt(tool, mx, my) : -1);
+        int layerHover = !menuOpen && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
         layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my);
         details.draw(renderer, w, h, tilesets, selIndex, mx, my, idle);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile, status, statusError);
         if (menu.open) menu.draw(renderer);
+        menuBar.draw(renderer, w, mx, my, !menu.open && !modal && !panButton && paintTarget < 0 &&
+                     dragTarget < 0 && resizeTarget < 0, history.canUndo(), history.canRedo());
         if (dialog.open) dialog.draw(renderer, w, h);
         if (mapDialog.open) mapDialog.draw(renderer, w, h);
         if (delDialog.open) delDialog.draw(renderer, w, h);

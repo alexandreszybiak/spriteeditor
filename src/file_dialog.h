@@ -1,0 +1,12 @@
+// The system's "Open" and "Save As" file dialogs.
+#pragma once
+#include <SDL.h>
+#include <string>
+
+// Ask where to save the project, starting from `current` (a UTF-8 path: its folder, if it
+// exists, and its file name). Blocks until answered; asks before choosing an existing file.
+// Returns the UTF-8 path chosen, empty if canceled. `failed` tells an error (logged) from that.
+std::string askSavePath(SDL_Window* owner, const std::string& current, bool& failed);
+
+// The same, asking which existing project to open; starts in the folder of `current`.
+std::string askOpenPath(SDL_Window* owner, const std::string& current, bool& failed);

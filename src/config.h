@@ -16,6 +16,7 @@ constexpr int   MAX_UNDO       = 200;    // changes Ctrl+Z can take back
 constexpr size_t MAX_UNDO_BYTES = 512u << 20;  // memory the undo history may hold (pixels, cells)
 constexpr int   DRAG_THRESHOLD = 4;      // right-button movement (px) before a click becomes a pan
 constexpr int   TEXT_H         = 10;     // UI text: height in screen px of its capital letters
+constexpr int   MENU_BAR_H     = 26;     // File / Edit menu bar along the top; the panels start below it
 // Tileset window frame, in screen pixels (stays the same size at every zoom).
 constexpr int   FRAME_BORDER   = 4;      // left, right and bottom edges
 constexpr int   TITLE_H        = 24;     // top bar: drag it to move the tileset

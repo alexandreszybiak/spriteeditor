@@ -51,7 +51,7 @@ struct Toolbox {
     static bool contains(int sx) { return sx >= 0 && sx < W; }
 
     static SDL_Rect button(int i) {
-        return SDL_Rect{(W - BTN) / 2, GAP + i * (BTN + GAP), BTN, BTN};
+        return SDL_Rect{(W - BTN) / 2, MENU_BAR_H + GAP + i * (BTN + GAP), BTN, BTN};
     }
 
     // Index of the button under screen point (sx, sy), or -1.
@@ -60,7 +60,7 @@ struct Toolbox {
     // Brush color palette below the tool buttons: 2 columns x 4 rows of PALETTE swatches.
     static constexpr int SWATCH = 16, SWATCH_GAP = 4;  // 2 * SWATCH + SWATCH_GAP == BTN
     static SDL_Rect swatch(int i) {
-        int top = GAP + COUNT * (BTN + GAP) + 2 * GAP;  // a little extra space after the tools
+        int top = MENU_BAR_H + GAP + COUNT * (BTN + GAP) + 2 * GAP;  // extra space after the tools
         return SDL_Rect{(W - BTN) / 2 + (i % 2) * (SWATCH + SWATCH_GAP),
                         top + (i / 2) * (SWATCH + SWATCH_GAP), SWATCH, SWATCH};
     }
@@ -77,12 +77,12 @@ struct Toolbox {
 // pixels a tilemap shows), or every tileset (all pixels of the clicked color, in all of them).
 enum class FillScope { Tile, TileSet, All };
 
-// Tool property bar along the top of the screen, between the toolbox and the layers panel: the
-// current tool's name, then its options (Fill: a Contiguous checkbox, disabled with the All
+// Tool property bar along the top of the screen (under the menu bar), between the toolbox and the
+// layers panel: the current tool's name, then its options (Fill: a Contiguous checkbox, disabled with the All
 // scope, and Tile / TileSet / All radio buttons for the scope; Select / Move: a Snap checkbox,
 // to move windows by whole tiles rather than by pixels).
 struct PropertyBar {
-    static constexpr int H = 32, PAD = 10;  // screen pixels
+    static constexpr int Y = MENU_BAR_H, H = 32, PAD = 10;  // screen pixels
     static constexpr int BOX = TEXT_H + 2;  // checkbox and radio button size
     static constexpr int SCOPE_COUNT = 3;
     static constexpr const char* SCOPE_NAMES[SCOPE_COUNT] = {"Tile", "TileSet", "All"};
