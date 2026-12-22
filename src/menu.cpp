@@ -23,9 +23,12 @@ static std::string shorten(std::string s, int maxW, bool cutStart) {
 }
 
 int ContextMenu::width() const {
-    int w = 0;
-    for (const Item& i : items) w = SDL_max(w, textWidth(i.label));
-    return w + 2 * PAD + 40;
+    int labels = 0, shortcuts = 0;
+    for (const Item& i : items) {
+        labels = SDL_max(labels, textWidth(i.label));
+        shortcuts = SDL_max(shortcuts, textWidth(i.shortcut));
+    }
+    return labels + 2 * PAD + SDL_max(40, shortcuts + 24);
 }
 
 void ContextMenu::showCanvas(int sx, int sy, int worldX, int worldY, int sw, int sh) {
@@ -42,6 +45,12 @@ void ContextMenu::showTile(int sx, int sy, int tileset, int index, bool canPaste
              {"Paste", Action::PasteTile, canPaste},
              {"Rotate", Action::RotateTile, true, "R"},
              {"Mirror", Action::MirrorTile, true}};
+    place(sx, sy, sw, sh);
+}
+
+void ContextMenu::showLayer(int sx, int sy, int sw, int sh) {
+    items = {{"Delete", Action::DeleteLayer, true},
+             {"Duplicate", Action::DuplicateLayer, true, "Ctrl+D"}};
     place(sx, sy, sw, sh);
 }
 

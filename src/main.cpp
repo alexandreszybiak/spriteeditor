@@ -1,6 +1,6 @@
 // SpriteEditor: infinite grid canvas with pan, zoom and pixel tilesets you can paint in.
 // Controls:
-//   Menus:   File (New, Open, Save, Save As, recent projects) and Edit (Undo, Redo) in the menu bar along the top edge;
+//   Menus:   File (New, Open, Save, Save As, Quit, recent projects) and Edit (Undo, Redo) in the menu bar along the top edge;
 //            click a title, then an item, or press, drag and release. Esc or a click elsewhere
 //            closes the menu
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
@@ -67,6 +67,11 @@
 //            The trash button in its header deletes the current selection. A tileset or tilemap
 //            asks first (Enter: delete, Esc: cancel); a tileset takes with it every tilemap and animation
 //            viewer that uses it
+//            Right-click a row to select it and open a menu: Delete (as the trash button) and
+//            Duplicate, also Ctrl+D for the current selection: the copy goes in the first free
+//            space to its right, just above it in the layer order, and becomes the current
+//            selection. A copied tilemap or viewer uses the same tileset as the original; those
+//            using a copied tileset keep using the original
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
@@ -110,7 +115,7 @@
 //            project without a file yet asks for one, as Save As does. Ctrl+Shift+S (Save As)
 //            asks for another file, which becomes the project's. The app always starts on
 //            an empty project
-//   Quit:    Esc (closes the menu or deselects pixels first) or closing the window. With unsaved changes (to the
+//   Quit:    File > Quit, or closing the window (Alt+F4). With unsaved changes (to the
 //            windows; the view does not count) a dialog asks first: Save (Enter) saves then
 //            quits, Discard quits without saving, Cancel (Esc) goes back to editing
 //   Home:   reset view        F11: toggle fullscreen
@@ -381,6 +386,35 @@ int main(int, char**) {
         else                                                removeWindow(i);
     };
 
+    // Copy the current selection, if any, to the free space on its right, one layer above it,
+    // and select the copy.
+    auto duplicateSelection = [&] {
+        const int i = findWindow(tilesets, selection);
+        if (i < 0 || paintTarget >= 0 || dragTarget >= 0 || resizeTarget >= 0 || layers.pressed >= 0)
+            return;  // indices are about to shift: not during a stroke or drag
+        Tileset copy = tilesets[i];
+        copy.tex = nullptr;
+        if (copy.paintable() && !createTexture(renderer, copy)) {
+            flashStatus("DUPLICATE FAILED", true);
+            return;
+        }
+        copy.id = copy.paintable() ? nextTilesetId++ : copy.isMap() ? nextTileMapId++ : nextViewerId++;
+        std::string base = copy.name;  // cut so the new name fits in its row
+        while (!base.empty() && textWidth((base + " copy").c_str()) > LayersPanel::NAME_W) base.pop_back();
+        copy.name = base + " copy";
+        // Move right by whole tiles, so the grids still line up, leaving room for the frames.
+        const int gap = (16 + copy.tile - 1) / copy.tile * copy.tile;
+        auto overlaps = [&] {
+            for (const Tileset& t : tilesets)
+                if (copy.x < t.x + t.w && t.x < copy.x + copy.w &&
+                    copy.y < t.y + t.h && t.y < copy.y + copy.h) return true;
+            return false;
+        };
+        do copy.x += copy.w + gap; while (overlaps());
+        selection = WindowRef{copy.kind, copy.id};
+        tilesets.insert(tilesets.begin() + i + 1, std::move(copy));
+    };
+
     // End any stroke, drag or pan: a dialog is about to take the button release.
     auto endDrags = [&] {
         paintTarget = -1;
@@ -467,7 +501,7 @@ int main(int, char**) {
         flashStatus("OPENED", false);
     };
 
-    // Quit (Esc or closing the window), start a new project or open another: at once if
+    // Quit (File > Quit or closing the window), start a new project or open another: at once if
     // everything is saved, else ask first.
     using Leave = QuitDialog::Reason;
     auto leaveProject = [&](Leave why) {
@@ -569,6 +603,7 @@ int main(int, char**) {
             break;
         case MenuAction::Save:   saveNow(); break;
         case MenuAction::SaveAs: saveAs(); break;
+        case MenuAction::Quit:   requestLeave(Leave::Quit); break;
         case MenuAction::Undo:   stepHistory(false); break;
         case MenuAction::Redo:   stepHistory(true); break;
         case MenuAction::None:   break;
@@ -589,6 +624,8 @@ int main(int, char**) {
         case Action::PasteTile:  if (t) t->setTilePixels(menu.tile, copiedTile); break;
         case Action::RotateTile: if (t) t->rotateTile(menu.tile); break;
         case Action::MirrorTile: if (t) t->mirrorTile(menu.tile); break;
+        case Action::DuplicateLayer: duplicateSelection(); break;
+        case Action::DeleteLayer:    deleteSelection(); break;
         case Action::None:       break;
         }
     };
@@ -696,7 +733,7 @@ int main(int, char**) {
                 Action act = Action::None;
                 bool consumed = true;
                 switch (e.type) {
-                case SDL_KEYDOWN:  // a held Esc, still repeating, must not cancel
+                case SDL_KEYDOWN:  // a held key, still repeating, must not answer
                     if (!e.key.repeat) act = quitDialog.onKey(e.key.keysym.sym);
                     break;
                 case SDL_TEXTINPUT:   break;
@@ -964,6 +1001,10 @@ int main(int, char**) {
                     if (e.button.button == SDL_BUTTON_LEFT && i >= 0) {
                         selection = WindowRef{tilesets[i].kind, tilesets[i].id};
                         layers.press(i, my);  // dragging the row then reorders the layers
+                    } else if (e.button.button == SDL_BUTTON_RIGHT && i >= 0 && paintTarget < 0 &&
+                               dragTarget < 0 && resizeTarget < 0 && layers.pressed < 0) {
+                        selection = WindowRef{tilesets[i].kind, tilesets[i].id};
+                        menu.showLayer(mx, my, w, h);
                     }
                     break;
                 }
@@ -1216,7 +1257,6 @@ int main(int, char**) {
                     else if (resizeTarget >= 0) resizeTarget = -1;  // cancel the resize drag
                     else if (paintTarget >= 0 && lineStroke) paintTarget = -1;  // or the line
                     else if (!pixelSelection.empty()) pixelSelection.clear();
-                    else requestLeave(Leave::Quit);
                     break;
                 case SDLK_SPACE:
                     if (!e.key.repeat) spaceTap = true;
@@ -1225,6 +1265,11 @@ int main(int, char**) {
                 case SDLK_v:      setTool(Tool::Move); break;
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
+                case SDLK_d:
+                    if (!(e.key.keysym.mod & KMOD_CTRL) || e.key.repeat) break;
+                    menu.open = false;
+                    duplicateSelection();
+                    break;
                 case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_o:
                     if (!(e.key.keysym.mod & KMOD_CTRL)) setTool(Tool::Offset);
