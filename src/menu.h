@@ -7,6 +7,7 @@
 
 // The menu opened by a right-click: on the empty background (add a window), or with TileEdit on a
 // tile of a tileset (change that tile), or on a row of the layers panel (delete or duplicate it).
+// A click on a layer's overlay swatch opens it as a palette instead: a grid of colors, no items.
 struct ContextMenu {
     enum class Action { None, AddTileset, AddTileMap, AddViewer, CopyTile, PasteTile, RotateTile, MirrorTile,
                         DuplicateLayer, DeleteLayer };
@@ -21,13 +22,19 @@ struct ContextMenu {
     int hover = -1;
     std::vector<Item> items;
 
+    static constexpr int PALETTE_COLS = 4, CELL = 28, SWATCH = 20;  // palette: CELL px per color
+    bool palette = false;     // showing PALETTE: itemAt and hover are then indices into it
+    SDL_Color current{};      // the color marked in it
+
     int width() const;
-    int height() const { return (int)items.size() * ITEM_H; }
+    int height() const;
     // Open at screen point (sx, sy), kept inside the sw x sh screen.
     void showCanvas(int sx, int sy, int worldX, int worldY, int sw, int sh);
     // `canPaste`: whether a copied tile fits this one (Paste is dimmed otherwise).
     void showTile(int sx, int sy, int tileset, int index, bool canPaste, int sw, int sh);
     void showLayer(int sx, int sy, int sw, int sh);  // its actions apply to the current selection
+    // The palette, to choose the current selection's overlay color, now `color`.
+    void showOverlay(int sx, int sy, SDL_Color color, int sw, int sh);
     int itemAt(int sx, int sy) const;
     void draw(SDL_Renderer* r) const;
 

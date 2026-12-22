@@ -81,6 +81,10 @@ struct Toolbox {
                      SDL_Color brush);
 };
 
+// Fill `s` with palette color `c`: ringed in white (2px, around it) when it is the current one,
+// else with a thin edge, brighter when hovered.
+void drawSwatch(SDL_Renderer* r, const SDL_Rect& s, SDL_Color c, bool current, bool hovered);
+
 // What the paint bucket and magic wand may reach: the tile clicked, the window clicked (a tileset, or the
 // pixels a tilemap shows), or every tileset (all pixels of the clicked color, in all of them).
 enum class FillScope { Tile, TileSet, All };

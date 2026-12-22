@@ -122,6 +122,10 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
 
     if (chrome) drawFrame(r, l, t, source, active, above, aboveCount);
 
+    // Multiply with the window's overlay color. The texture is shared with the other windows and
+    // panels showing the tileset, so this is undone once drawn.
+    SDL_Texture* tex = t.paintable() ? t.tex : source ? source->tex : nullptr;
+    if (tex) SDL_SetTextureColorMod(tex, t.overlay.r, t.overlay.g, t.overlay.b);
     if (t.paintable()) {
         SDL_RenderCopy(r, t.tex, nullptr, &dst);
     } else if (t.isMap()) {
@@ -150,6 +154,8 @@ void drawTileset(SDL_Renderer* r, const Camera& cam, const Tileset& t, const Til
             SDL_RenderCopy(r, source->tex, &src, &dst);
         }
     }
+
+    if (tex) SDL_SetTextureColorMod(tex, 255, 255, 255);
 
     // Tile boundaries inside the canvas; skipped when tiles are too small on screen to see.
     if (!chrome || t.tile * cam.zoom < 4) return;

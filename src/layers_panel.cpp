@@ -1,5 +1,6 @@
 #include "layers_panel.h"
 #include "text.h"
+#include "toolbox.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -97,7 +98,7 @@ static void drawTrash(SDL_Renderer* r, const SDL_Rect& b) {
 }
 
 void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
-                       int hover, int selected, int my, bool deleteHover) {
+                       int hover, int selected, int my, bool deleteHover, bool overlayHover) {
     const int count = (int)sets.size();
     clampScroll(sh, count);  // the window or the list may have shrunk
     const int x0 = sw - W;
@@ -156,7 +157,7 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
 
         const int tx = chip.x + CHIP + PAD;
         if (renaming && t.kind == renaming.kind && t.id == renaming.id) {
-            SDL_Rect field{tx - 4, y + 3, x0 + W - PAD + 4 - (tx - 4), ROW_H - 6};
+            SDL_Rect field{tx - 4, y + 3, NAME_W + 12, ROW_H - 6};
             SDL_SetRenderDrawColor(r, 24, 24, 30, 255);
             SDL_RenderFillRect(r, &field);
             SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
@@ -169,8 +170,12 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
             }
         } else {
             SDL_SetRenderDrawColor(r, 240, 240, 245, 255);
+            SDL_Rect nameClip{tx, y, NAME_W + 4, SDL_min(ROW_H, sh - y)};  // long names get cut off
+            SDL_RenderSetClipRect(r, &nameClip);
             drawText(r, t.name.c_str(), tx, y + PAD);
+            SDL_RenderSetClipRect(r, &clip);
         }
+        drawSwatch(r, overlaySwatch(y, sw), t.overlay, false, overlayHover && i == hover);
     }
     if (reordering && pressed >= 0 && pressed < count) {
         // Drop marker: a line in the gap the dragged layer would move to, unless it stays put.

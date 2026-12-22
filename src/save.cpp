@@ -17,13 +17,14 @@ namespace fs = std::filesystem;
 //   version 2 and up: f32 view center x, f32 view center y (IEEE bits as u32), i32 zoom,
 //   u32 window count, then per window, back to front:
 //   u8 kind (0 Tileset, 1 TileMap, 2 AnimationViewer from version 3), i32 id, u32 name length,
-//   name bytes (UTF-8), i32 x, y, w, h, tile, then
+//   name bytes (UTF-8), i32 x, y, w, h, tile, from version 5 the overlay color (u8 r, g, b;
+//   white before), then
 //     Tileset: w * h RGBA pixels, 4 bytes each, row by row
 //     TileMap: i32 tileset id, then cols * rows i32 tile indices, row by row (-1: empty)
 //     AnimationViewer: i32 tileset id (w and h equal tile), then from version 4 u32 frame count
 //       (1 to MAX_FRAMES) and one i32 tile index per frame (-1: empty); before, one empty frame
 static const char MAGIC[4] = {'S', 'P', 'R', 'S'};
-constexpr uint32_t VERSION = 4;  // 1: no view; 2: no AnimationViewer; 3: no frames
+constexpr uint32_t VERSION = 5;  // 1: no view; 2: no AnimationViewer; 3: no frames; 4: no overlay
 constexpr uint32_t MAX_NAME = 256;  // bytes; far more than the rename field allows
 
 namespace {
@@ -69,6 +70,7 @@ void writeWindows(Writer& w, const std::vector<Tileset>& sets) {
         w.u32((uint32_t)t.name.size());
         w.bytes(t.name.data(), t.name.size());
         w.i32(t.x); w.i32(t.y); w.i32(t.w); w.i32(t.h); w.i32(t.tile);
+        w.u8(t.overlay.r); w.u8(t.overlay.g); w.u8(t.overlay.b);
         if (t.paintable()) {
             static_assert(sizeof(SDL_Color) == 4, "pixels are written as 4-byte RGBA");
             w.bytes(t.pixels.data(), t.pixels.size() * sizeof(SDL_Color));
@@ -178,6 +180,7 @@ bool loadProject(SDL_Renderer* r, const std::string& path, std::vector<Tileset>&
         t.name.resize(nameLen);
         rd.bytes(&t.name[0], nameLen);
         t.x = rd.i32(); t.y = rd.i32(); t.w = rd.i32(); t.h = rd.i32(); t.tile = rd.i32();
+        if (version >= 5) { t.overlay.r = rd.u8(); t.overlay.g = rd.u8(); t.overlay.b = rd.u8(); }
         if (!rd.ok) return fail("file is truncated");
 
         if (t.id < 1 || !ids.insert({kind, t.id}).second) return fail("bad or duplicate window id");

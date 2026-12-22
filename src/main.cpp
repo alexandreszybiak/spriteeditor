@@ -67,6 +67,9 @@
 //            The trash button in its header deletes the current selection. A tileset or tilemap
 //            asks first (Enter: delete, Esc: cancel); a tileset takes with it every tilemap and animation
 //            viewer that uses it
+//            The swatch at the end of each row is the layer's overlay color, which its drawing is
+//            multiplied with (its pixels stay as they are; white, the default, changes nothing).
+//            Click it to select the layer and choose another from the palette (Esc: cancel)
 //            Right-click a row to select it and open a menu: Delete (as the trash button) and
 //            Duplicate, also Ctrl+D for the current selection: the copy goes in the first free
 //            space to its right, just above it in the layer order, and becomes the current
@@ -960,6 +963,12 @@ int main(int, char**) {
                     // Any click while the menu is open is consumed: run the item or dismiss.
                     if (e.button.button == SDL_BUTTON_LEFT) {
                         int item = menu.itemAt(mx, my);
+                        if (menu.palette) {  // the overlay color of the current selection
+                            const int i = findWindow(tilesets, selection);
+                            if (item >= 0 && i >= 0) tilesets[i].overlay = PALETTE[item];
+                            menu.open = false;
+                            break;
+                        }
                         if (item >= 0 && !menu.items[item].enabled) break;  // dimmed: stays open
                         menu.open = false;
                         if (item >= 0) runContextAction(menu.items[item].action);
@@ -1000,6 +1009,10 @@ int main(int, char**) {
                     int i = layers.layerAt(mx, my, w, h, (int)tilesets.size());
                     if (e.button.button == SDL_BUTTON_LEFT && i >= 0) {
                         selection = WindowRef{tilesets[i].kind, tilesets[i].id};
+                        if (LayersPanel::overOverlay(mx, w)) {  // choose its overlay color
+                            menu.showOverlay(mx, my, tilesets[i].overlay, w, h);
+                            break;
+                        }
                         layers.press(i, my);  // dragging the row then reorders the layers
                     } else if (e.button.button == SDL_BUTTON_RIGHT && i >= 0 && paintTarget < 0 &&
                                dragTarget < 0 && resizeTarget < 0 && layers.pressed < 0) {
@@ -1502,8 +1515,10 @@ int main(int, char**) {
             SDL_Rect cell = worldRect(cam, aim->x + col * aim->tile, aim->y + row * aim->tile,
                                       aim->tile, aim->tile);
             SDL_SetTextureAlphaMod(pickSrc->tex, 170);
+            SDL_SetTextureColorMod(pickSrc->tex, aim->overlay.r, aim->overlay.g, aim->overlay.b);
             SDL_RenderCopy(renderer, pickSrc->tex, &src, &cell);
             SDL_SetTextureAlphaMod(pickSrc->tex, 255);
+            SDL_SetTextureColorMod(pickSrc->tex, 255, 255, 255);
             outlineTile(*aim, col, row, TILE_PICK_COLOR, 1);
         }
 
@@ -1569,7 +1584,8 @@ int main(int, char**) {
             const Tileset& t = tilesets[paintTarget];
             const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(renderer, brushColor.r, brushColor.g, brushColor.b, brushColor.a);
+            const SDL_Color c = t.overlaid(brushColor);
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
             Tileset::forLine(lineStartX, lineStartY, hoverPx, hoverPy, [&](int px, int py) {
                 int tx, ty;
                 if (t.paintable() ? !t.contains(px, py) : !t.sourcePixel(px, py, source, tx, ty)) return;
@@ -1594,7 +1610,8 @@ int main(int, char**) {
         int layerHover = !menuOpen && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
         layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my,
-                    !menuOpen && !modal && !layers.reordering && LayersPanel::overDelete(mx, my, w));
+                    !menuOpen && !modal && !layers.reordering && LayersPanel::overDelete(mx, my, w),
+                    LayersPanel::overOverlay(mx, w));
         details.draw(renderer, w, h, tilesets, selIndex, mx, my, idle);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile, status, statusError);
         if (menu.open) menu.draw(renderer);

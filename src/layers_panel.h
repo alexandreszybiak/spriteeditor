@@ -16,8 +16,11 @@ struct LayersPanel {
     static constexpr int LIST_Y = TOP + HEADER_H;   // first row
     static constexpr int CHIP = TEXT_H;             // kind color square before the name
 
-    // Widest name (screen px) that fits in a row after the kind chip, with room for the caret.
-    static constexpr int NAME_W = W - 3 * PAD - CHIP - 4;
+    static constexpr int OVERLAY = 14;              // overlay color swatch at the end of the row
+
+    // Widest name (screen px) that fits in a row between the kind chip and the overlay swatch,
+    // with room for the caret.
+    static constexpr int NAME_W = W - 4 * PAD - CHIP - OVERLAY - 4;
 
     int scroll = 0;  // rows scrolled off the top
 
@@ -53,6 +56,13 @@ struct LayersPanel {
     // Rows list the windows front to back: the first row is the last (topmost) window.
     int layerAt(int sx, int sy, int sw, int sh, int count) const;
 
+    // Overlay swatch in the row whose top is at screen y `rowY`; a click on it (or right around
+    // it, see overOverlay) opens the palette.
+    static SDL_Rect overlaySwatch(int rowY, int sw) {
+        return SDL_Rect{sw - PAD - OVERLAY, rowY + (ROW_H - OVERLAY) / 2, OVERLAY, OVERLAY};
+    }
+    static bool overOverlay(int sx, int sw) { return sx >= sw - OVERLAY - PAD - PAD / 2 && sx < sw; }
+
     // Delete button at the right end of the header: it deletes the current selection.
     static SDL_Rect deleteButton(int sw) {
         return SDL_Rect{sw - PAD / 2 - (HEADER_H - 4), TOP + 2, HEADER_H - 4, HEADER_H - 5};
@@ -68,9 +78,10 @@ struct LayersPanel {
 
     // `hover` is the layer under the mouse and `selected` the current selection, -1 if none;
     // `my` is the mouse's screen y, for the drop marker while reordering.
-    // `deleteHover`: the mouse is over the delete button.
+    // `deleteHover`: the mouse is over the delete button; `overlayHover`: over the overlay swatch
+    // of layer `hover`.
     void draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
-              int hover, int selected, int my, bool deleteHover);
+              int hover, int selected, int my, bool deleteHover, bool overlayHover);
 
 private:
     static int visibleRows(int sh) { return SDL_max(0, (sh - LIST_Y) / ROW_H); }

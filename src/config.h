@@ -35,3 +35,4 @@ constexpr SDL_Color PALETTE[8] = {
     {  0,   0,   0, 255}, {255, 255, 255, 255}, {220,  60,  60, 255}, {240, 150,  50, 255},
     {240, 220,  70, 255}, { 80, 190,  90, 255}, { 70, 120, 220, 255}, {150,  80, 200, 255},
 };
+constexpr int PALETTE_SIZE = (int)(sizeof PALETTE / sizeof PALETTE[0]);

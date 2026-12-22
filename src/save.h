@@ -12,7 +12,7 @@ struct SavedView {
     int zoom = 0;  // 0: none (saves made before the view was saved)
 };
 
-// Write the view, then every window, back to front: kind, id, name, position, size, tile size,
+// Write the view, then every window, back to front: kind, id, name, position, size, tile size, overlay color,
 // and a tileset's pixels, a tilemap's tileset and cells, or an animation viewer's tileset and frames. Written to a temporary file first,
 // then moved over `path`, so a failed save leaves the previous one intact. False (and logged)
 // on error.

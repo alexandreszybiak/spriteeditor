@@ -10,6 +10,7 @@ namespace {
 bool sameContent(const Tileset& a, const Tileset& b) {
     if (a.kind != b.kind || a.id != b.id || a.name != b.name || a.tilesetId != b.tilesetId ||
         a.x != b.x || a.y != b.y || a.w != b.w || a.h != b.h || a.tile != b.tile ||
+        a.overlay.r != b.overlay.r || a.overlay.g != b.overlay.g || a.overlay.b != b.overlay.b ||
         a.tiles != b.tiles || a.frames != b.frames || a.pixels.size() != b.pixels.size())
         return false;
     return a.pixels.empty() ||

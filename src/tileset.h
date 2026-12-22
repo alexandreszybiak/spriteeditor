@@ -18,6 +18,9 @@ struct Tileset {
     int tilesetId = 0;
     int x = 0, y = 0, w = 0, h = 0;
     int tile = 16;  // tile size in pixels; w and h are whole multiples of it
+    // What the window's content is multiplied with when drawn (its pixels are left as they are);
+    // white shows it unchanged. A tilemap or viewer has its own, whatever its tileset's.
+    SDL_Color overlay{255, 255, 255, 255};
     // TileMap only: one entry per cell, row by row (cols() * rows()). Each is the index of a tile
     // in the Tileset, counted row by row from its top-left tile; EMPTY_TILE shows nothing.
     std::vector<int> tiles;
@@ -33,6 +36,12 @@ struct Tileset {
     std::vector<SDL_Color> pixels;  // RGBA bytes in memory order, matches SDL_PIXELFORMAT_RGBA32
     SDL_Texture* tex = nullptr;
     bool dirty = true;
+
+    // Color `c` as this window shows it, through its overlay.
+    SDL_Color overlaid(SDL_Color c) const {
+        return SDL_Color{(Uint8)(c.r * overlay.r / 255), (Uint8)(c.g * overlay.g / 255),
+                         (Uint8)(c.b * overlay.b / 255), c.a};
+    }
 
     bool paintable() const { return kind == Kind::Tileset; }
     bool isMap() const { return kind == Kind::TileMap; }

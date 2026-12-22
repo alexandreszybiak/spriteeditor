@@ -1,5 +1,6 @@
 #include "menu.h"
 #include "text.h"
+#include "toolbox.h"
 
 // The file name and the folder of a path, as the File menu shows a recent project.
 static std::string nameOf(const std::string& path) {
@@ -22,7 +23,13 @@ static std::string shorten(std::string s, int maxW, bool cutStart) {
     return "...";
 }
 
+int ContextMenu::height() const {
+    if (palette) return (PALETTE_SIZE + PALETTE_COLS - 1) / PALETTE_COLS * CELL + PAD;
+    return (int)items.size() * ITEM_H;
+}
+
 int ContextMenu::width() const {
+    if (palette) return PALETTE_COLS * CELL + PAD;
     int labels = 0, shortcuts = 0;
     for (const Item& i : items) {
         labels = SDL_max(labels, textWidth(i.label));
@@ -33,6 +40,7 @@ int ContextMenu::width() const {
 
 void ContextMenu::showCanvas(int sx, int sy, int worldX, int worldY, int sw, int sh) {
     wx = worldX; wy = worldY;
+    palette = false;
     items = {{"Add Tileset", Action::AddTileset, true},
              {"Add TileMap", Action::AddTileMap, true},
              {"Add AnimationViewer", Action::AddViewer, true}};
@@ -41,6 +49,7 @@ void ContextMenu::showCanvas(int sx, int sy, int worldX, int worldY, int sw, int
 
 void ContextMenu::showTile(int sx, int sy, int tileset, int index, bool canPaste, int sw, int sh) {
     tilesetId = tileset; tile = index;
+    palette = false;
     items = {{"Copy", Action::CopyTile, true},
              {"Paste", Action::PasteTile, canPaste},
              {"Rotate", Action::RotateTile, true, "R"},
@@ -49,8 +58,16 @@ void ContextMenu::showTile(int sx, int sy, int tileset, int index, bool canPaste
 }
 
 void ContextMenu::showLayer(int sx, int sy, int sw, int sh) {
+    palette = false;
     items = {{"Delete", Action::DeleteLayer, true},
              {"Duplicate", Action::DuplicateLayer, true, "Ctrl+D"}};
+    place(sx, sy, sw, sh);
+}
+
+void ContextMenu::showOverlay(int sx, int sy, SDL_Color color, int sw, int sh) {
+    items.clear();
+    palette = true;
+    current = color;
     place(sx, sy, sw, sh);
 }
 
@@ -62,6 +79,12 @@ void ContextMenu::place(int sx, int sy, int sw, int sh) {
 }
 
 int ContextMenu::itemAt(int sx, int sy) const {
+    if (palette) {
+        const int px = sx - x - PAD / 2, py = sy - y - PAD / 2;
+        if (px < 0 || py < 0 || px >= PALETTE_COLS * CELL) return -1;
+        const int i = py / CELL * PALETTE_COLS + px / CELL;
+        return i < PALETTE_SIZE ? i : -1;
+    }
     if (sx < x || sx >= x + width() || sy < y) return -1;
     int i = (sy - y) / ITEM_H;
     return i < (int)items.size() ? i : -1;
@@ -75,6 +98,12 @@ void ContextMenu::draw(SDL_Renderer* r) const {
     SDL_RenderFillRect(r, &shadow);
     SDL_SetRenderDrawColor(r, 44, 44, 52, 255);
     SDL_RenderFillRect(r, &box);
+    for (int i = 0; palette && i < PALETTE_SIZE; ++i) {
+        const SDL_Color c = PALETTE[i];
+        SDL_Rect s{x + PAD / 2 + i % PALETTE_COLS * CELL + (CELL - SWATCH) / 2,
+                   y + PAD / 2 + i / PALETTE_COLS * CELL + (CELL - SWATCH) / 2, SWATCH, SWATCH};
+        drawSwatch(r, s, c, c.r == current.r && c.g == current.g && c.b == current.b, i == hover);
+    }
     for (int i = 0; i < (int)items.size(); ++i) {
         if (i == hover && items[i].enabled) {
             SDL_Rect hl{x + 1, y + i * ITEM_H + 1, box.w - 2, ITEM_H - 2};
