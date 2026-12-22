@@ -81,8 +81,9 @@
 //            inside a tilemap, paints the tileset tile each cell shows (empty cells are skipped).
 //            The selection can be painted even where other windows cover it; another window
 //            only where no other window overlaps it, which makes it the current selection
-//   Line:    with the brush, hold Shift when pressing the button: the drag previews a straight
-//            line from there to the mouse, painted on release. Esc cancels it. Same rules as Paint
+//   Line:    with the brush or eraser, hold Shift when pressing the button: the drag previews a
+//            straight line from there to the mouse (translucent white for the eraser), painted or
+//            erased on release. Esc cancels it. Same rules as Paint
 //   Fill:    left-click with the paint bucket gives the brush color to the pixels the same color
 //            as the one clicked (all fully transparent pixels count as one color): with
 //            Contiguous checked in the property bar (the default), those connected to it up,
@@ -358,7 +359,7 @@ int main(int, char**) {
     bool rightDown = false;        // right button held but not (yet) panning
     int rightStartX = 0, rightStartY = 0;
     int lastPx = 0, lastPy = 0;    // last painted world pixel
-    // Brush with Shift: the stroke on `paintTarget` is a straight line from this world pixel to
+    // Brush / Eraser with Shift: the stroke on `paintTarget` is a straight line from this world pixel to
     // the mouse, only previewed until the button is released.
     bool lineStroke = false;
     int lineStartX = 0, lineStartY = 0;
@@ -1144,7 +1145,8 @@ int main(int, char**) {
                             selection = WindowRef{t.kind, t.id};
                             emptyStroke = emptiesCells(t);  // before the stroke starts
                             paintTarget = target;
-                            lineStroke = tool == Tool::Brush && (SDL_GetModState() & KMOD_SHIFT);
+                            lineStroke = (tool == Tool::Brush || tool == Tool::Eraser) &&
+                                         (SDL_GetModState() & KMOD_SHIFT);
                             if (tool == Tool::Offset) {  // remember the tile as it is now
                                 offsetTile = t.tileIndexAt(px, py);
                                 offsetOriginal = t.tilePixels(offsetTile);
@@ -1635,11 +1637,12 @@ int main(int, char**) {
                 drawResizePreview(i, resizeDialog.x, resizeDialog.y, resizeDialog.cols, resizeDialog.rows);
         }
 
-        if (paintTarget >= 0 && lineStroke) {  // the pixels releasing the button would paint
+        if (paintTarget >= 0 && lineStroke) {  // the pixels releasing the button would paint or erase
             const Tileset& t = tilesets[paintTarget];
             const Tileset* source = t.paintable() ? nullptr : findTileset(tilesets, t.tilesetId);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            const SDL_Color c = t.overlaid(brushColor);
+            // Erasing has no color of its own to show: mark its pixels in translucent white.
+            const SDL_Color c = tool == Tool::Eraser ? SDL_Color{255, 255, 255, 140} : t.overlaid(brushColor);
             SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
             Tileset::forLine(lineStartX, lineStartY, hoverPx, hoverPy, [&](int px, int py) {
                 int tx, ty;
