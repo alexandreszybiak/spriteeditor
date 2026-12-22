@@ -14,7 +14,8 @@
 //   Tile menu: with tile edit, right-click (without dragging) on a tile of a tileset picks it and
 //            opens a menu acting on it: Copy, Paste (replaces its pixels with the copied tile's;
 //            dimmed until a tile of the same size is copied), Rotate (90 degrees clockwise) and
-//            Mirror (left to right). R rotates the picked tile (the one outlined) without the menu
+//            Mirror (left to right). Without the menu, Ctrl+C copies the picked tile (the one
+//            outlined), Ctrl+V pastes over it and R rotates it
 //   Menu:    right-click (without dragging) on the empty background, outside every window
 //            (frames included) > Add Tileset, which asks for the tile size and the tileset
 //            size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
@@ -71,7 +72,7 @@
 //            multiplied with (its pixels stay as they are; white, the default, changes nothing).
 //            Click it to select the layer and choose another from the palette (Esc: cancel)
 //            Right-click a row to select it and open a menu: Delete (as the trash button) and
-//            Duplicate, also Ctrl+D for the current selection: the copy goes in the first free
+//            Duplicate, also Ctrl+J for the current selection: the copy goes in the first free
 //            space to its right, just above it in the layer order, and becomes the current
 //            selection. A copied tilemap or viewer uses the same tileset as the original; those
 //            using a copied tileset keep using the original
@@ -94,12 +95,15 @@
 //   Wand:    left-click with the magic wand selects the pixels the paint bucket would fill, with
 //            the same options (the two tools share them), in place of those selected before. A
 //            moving dashed outline shows them, in every window that shows those pixels. Delete
-//            or Backspace, with any tool, makes them transparent. Esc, or a click with the wand
-//            on the background, deselects them. Resizing their tileset does too
+//            or Backspace, with any tool, makes them transparent. Ctrl+D (with any tool),
+//            Esc, or a click with the wand on the background, deselects them. Resizing their
+//            tileset does too
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it), or click an
-//            animation viewer that uses it to set its current frame to that tile
+//            animation viewer that uses it to set its current frame to that tile. Hold Shift when
+//            pressing the button to empty the cells of a tilemap instead (any tilemap, whichever
+//            tile is picked, if any)
 //   Offset:  left-drag inside a tile of a tileset to shift that tile's pixels with the mouse,
 //            wrapping around within the tile; the rest of the tileset is untouched (same rule
 //            as Paint for which tileset it acts on)
@@ -257,9 +261,17 @@ int main(int, char**) {
             }
         return found;
     };
+    int paintTarget = -1;          // tileset being painted, -1 if not painting
+    bool emptyStroke = false;      // TileEdit: the stroke on `paintTarget` empties cells (Shift)
+    // TileEdit: whether a stroke on `t` empties its cells: the current one, or one started now.
+    auto emptiesCells = [&](const Tileset& t) {
+        return tool == Tool::TileEdit && t.isMap() &&
+               (paintTarget >= 0 ? emptyStroke : (SDL_GetModState() & KMOD_SHIFT) != 0);
+    };
     // TileEdit paints only on tilemaps (cells) and animation viewers (their current frame) that
-    // use the tileset the picked tile comes from.
+    // use the tileset the picked tile comes from; it can empty the cells of any tilemap.
     auto canPlaceOn = [&](const Tileset& t) {
+        if (emptiesCells(t)) return true;
         return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
     };
     // Window a Brush / Eraser / Fill / Wand / TileEdit / Offset stroke starting at world pixel (wx, wy) acts
@@ -345,7 +357,6 @@ int main(int, char**) {
     Uint8 panButton = 0;           // mouse button currently panning, 0 if none
     bool rightDown = false;        // right button held but not (yet) panning
     int rightStartX = 0, rightStartY = 0;
-    int paintTarget = -1;          // tileset being painted, -1 if not painting
     int lastPx = 0, lastPy = 0;    // last painted world pixel
     // Brush with Shift: the stroke on `paintTarget` is a straight line from this world pixel to
     // the mouse, only previewed until the button is released.
@@ -1131,6 +1142,7 @@ int main(int, char**) {
                         if (target >= 0) {
                             Tileset& t = tilesets[target];
                             selection = WindowRef{t.kind, t.id};
+                            emptyStroke = emptiesCells(t);  // before the stroke starts
                             paintTarget = target;
                             lineStroke = tool == Tool::Brush && (SDL_GetModState() & KMOD_SHIFT);
                             if (tool == Tool::Offset) {  // remember the tile as it is now
@@ -1139,7 +1151,8 @@ int main(int, char**) {
                                 offsetStartX = px; offsetStartY = py;
                             }
                             else if (lineStroke) { lineStartX = px; lineStartY = py; }
-                            else if (tool == Tool::TileEdit) t.lineCells(px, py, px, py, pickTile);
+                            else if (tool == Tool::TileEdit)
+                                t.lineCells(px, py, px, py, emptyStroke ? Tileset::EMPTY_TILE : pickTile);
                             else                             paintPixels(t, px, py, px, py);
                             lastPx = px; lastPy = py;
                             break;
@@ -1226,7 +1239,8 @@ int main(int, char**) {
                     Tileset& t = tilesets[paintTarget];
                     if (tool == Tool::Offset)  // shift by the whole drag so far, in world pixels
                         t.offsetTile(offsetTile, offsetOriginal, px - offsetStartX, py - offsetStartY);
-                    else if (tool == Tool::TileEdit) t.lineCells(lastPx, lastPy, px, py, pickTile);
+                    else if (tool == Tool::TileEdit)
+                        t.lineCells(lastPx, lastPy, px, py, emptyStroke ? Tileset::EMPTY_TILE : pickTile);
                     else                             paintPixels(t, lastPx, lastPy, px, py);
                     lastPx = px; lastPy = py;
                 }
@@ -1289,10 +1303,31 @@ int main(int, char**) {
                     if (!e.key.repeat) spaceTap = true;
                     spaceHeld = true;
                     break;
-                case SDLK_v:      setTool(Tool::Move); break;
+                case SDLK_c:  // copy the picked tile, which is also the tile menu's
+                    if (tool != Tool::TileEdit || e.key.repeat || !(e.key.keysym.mod & KMOD_CTRL)) break;
+                    menu.open = false;
+                    if (const Tileset* t = findTileset(tilesets, pickTileset)) {
+                        std::vector<SDL_Color> px = t->tilePixels(pickTile);
+                        if (!px.empty()) copiedTile = px;
+                    }
+                    break;
+                case SDLK_v:
+                    if (!(e.key.keysym.mod & KMOD_CTRL)) { setTool(Tool::Move); break; }
+                    // Ctrl+V: paste over the picked tile, if the copied one has its size.
+                    if (tool != Tool::TileEdit || e.key.repeat) break;
+                    menu.open = false;
+                    if (Tileset* t = findTileset(tilesets, pickTileset))
+                        if (copiedTile.size() == (size_t)t->tile * t->tile)
+                            t->setTilePixels(pickTile, copiedTile);
+                    break;
                 case SDLK_b:      setTool(Tool::Brush); break;
                 case SDLK_e:      setTool(Tool::Eraser); break;
-                case SDLK_d:
+                case SDLK_d:  // deselect the pixels picked with the magic wand
+                    if (!(e.key.keysym.mod & KMOD_CTRL) || e.key.repeat) break;
+                    menu.open = false;
+                    pixelSelection.clear();
+                    break;
+                case SDLK_j:  // duplicate the current layer
                     if (!(e.key.keysym.mod & KMOD_CTRL) || e.key.repeat) break;
                     menu.open = false;
                     duplicateSelection();
@@ -1524,7 +1559,11 @@ int main(int, char**) {
             aim->cellAt(hoverPx, hoverPy, col, row);
             outlineTile(*aim, col, row, SDL_Color{255, 255, 255, 200}, 1);
         }
-        if (placingTile && pickSrc) {  // ghost of the picked tile in the cell a click would set
+        if (placingTile && emptiesCells(*aim)) {  // the cell a click would empty
+            int col, row;
+            aim->cellAt(hoverPx, hoverPy, col, row);
+            outlineTile(*aim, col, row, SDL_Color{230, 60, 60, 255}, 2);
+        } else if (placingTile && pickSrc) {  // ghost of the picked tile in the cell a click would set
             int col, row;
             aim->cellAt(hoverPx, hoverPy, col, row);
             SDL_Rect src = pickSrc->tileRect(pickTile);

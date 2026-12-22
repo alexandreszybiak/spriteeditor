@@ -50,8 +50,8 @@ void ContextMenu::showCanvas(int sx, int sy, int worldX, int worldY, int sw, int
 void ContextMenu::showTile(int sx, int sy, int tileset, int index, bool canPaste, int sw, int sh) {
     tilesetId = tileset; tile = index;
     palette = false;
-    items = {{"Copy", Action::CopyTile, true},
-             {"Paste", Action::PasteTile, canPaste},
+    items = {{"Copy", Action::CopyTile, true, "Ctrl+C"},
+             {"Paste", Action::PasteTile, canPaste, "Ctrl+V"},
              {"Rotate", Action::RotateTile, true, "R"},
              {"Mirror", Action::MirrorTile, true}};
     place(sx, sy, sw, sh);
@@ -60,7 +60,7 @@ void ContextMenu::showTile(int sx, int sy, int tileset, int index, bool canPaste
 void ContextMenu::showLayer(int sx, int sy, int sw, int sh) {
     palette = false;
     items = {{"Delete", Action::DeleteLayer, true},
-             {"Duplicate", Action::DuplicateLayer, true, "Ctrl+D"}};
+             {"Duplicate", Action::DuplicateLayer, true, "Ctrl+J"}};
     place(sx, sy, sw, sh);
 }
 
