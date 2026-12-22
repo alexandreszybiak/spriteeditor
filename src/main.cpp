@@ -38,10 +38,10 @@
 //            tileset's last tile: its last tile), Up/Down +-1, Enter or a click elsewhere
 //            saves, Tab / Shift+Tab saves and edits the next / previous frame, Esc cancels
 //   Tools:   toolbox on the left edge; V: select / move, B: brush, E: eraser, T: tile edit, O: offset,
-//            F: paint bucket. The property bar along the top shows the current tool and its
+//            F: paint bucket, W: magic wand. The property bar along the top shows the current tool and its
 //            options, kept between runs in %APPDATA%\SpriteEditor\settings.ini
 //   View:    G hides or shows the grids (world and tile), window frames and the
-//            selection outline, to see the pixels alone
+//            selection outlines, to see the pixels alone
 //   Select:  with select / move, left-click a window's title bar or its pixels to make it the
 //            current selection; clicks on transparent pixels go through to the windows
 //            underneath, on nothing deselect.
@@ -64,8 +64,8 @@
 //            Drag a row up or down and drop it between two others to change the layer order.
 //            F2 renames the current selection in its row (Enter / click elsewhere: save,
 //            Esc: cancel; letters, digits, space and '-').
-//            Delete removes the current selection. A tileset or tilemap asks first (Enter /
-//            Delete: delete, Esc: cancel); a tileset takes with it every tilemap and animation
+//            The trash button in its header deletes the current selection. A tileset or tilemap
+//            asks first (Enter: delete, Esc: cancel); a tileset takes with it every tilemap and animation
 //            viewer that uses it
 //   Colors:  palette below the tools in the toolbox: click a swatch, or press 1-8
 //   Paint:   left-drag inside the current selection (brush paints, eraser clears to transparent);
@@ -83,6 +83,11 @@
 //            (Contiguous is then disabled). Inside a tilemap it fills the pixels shown, painting
 //            the tiles under them (empty cells stop it). Same rule as Paint for which window it
 //            acts on
+//   Wand:    left-click with the magic wand selects the pixels the paint bucket would fill, with
+//            the same options (the two tools share them), in place of those selected before. A
+//            moving dashed outline shows them, in every window that shows those pixels. Delete
+//            or Backspace, with any tool, makes them transparent. Esc, or a click with the wand
+//            on the background, deselects them. Resizing their tileset does too
 //   Tiles:   with tile edit, left-click a tile in a tileset to pick it, then left-drag inside a
 //            tilemap that uses that tileset to place it (same rule as Paint: the selected
 //            tilemap even where covered, another only where nothing overlaps it), or click an
@@ -93,7 +98,7 @@
 //   Undo:    Ctrl+Z takes back the last change to the windows (painting, filling, tiles placed,
 //            moving, resizing, adding, deleting, renaming, reordering, viewer frames added or
 //            edited); a stroke or drag is one change. Ctrl+Y or Ctrl+Shift+Z redoes it. Up to MAX_UNDO
-//            changes; the view, selection, tools and colors are not undone
+//            changes; the view, selections, tools and colors are not undone
 //   New:     Ctrl+N starts an empty project; with unsaved changes a dialog asks first, as for
 //            Quit. It has no file yet: its first save asks for one, as Save As does
 //   Open:    Ctrl+O asks for a project file and opens it in place of the current project; with
@@ -105,7 +110,7 @@
 //            project without a file yet asks for one, as Save As does. Ctrl+Shift+S (Save As)
 //            asks for another file, which becomes the project's. The app always starts on
 //            an empty project
-//   Quit:    Esc (closes the menu first) or closing the window. With unsaved changes (to the
+//   Quit:    Esc (closes the menu or deselects pixels first) or closing the window. With unsaved changes (to the
 //            windows; the view does not count) a dialog asks first: Save (Enter) saves then
 //            quits, Discard quits without saving, Cancel (Esc) goes back to editing
 //   Home:   reset view        F11: toggle fullscreen
@@ -127,6 +132,7 @@
 #include "history.h"
 #include "layers_panel.h"
 #include "menu.h"
+#include "pixel_selection.h"
 #include "save.h"
 #include "settings.h"
 #include "text.h"
@@ -224,11 +230,12 @@ int main(int, char**) {
     SDL_StopTextInput();  // SDL starts with text input on; only the dialog needs it
     SDL_Color brushColor = PALETTE[1];
     Tool tool = Tool::Brush;
-    bool fillContiguous = toolSettings.fillContiguous;  // Fill: only the connected area (checkbox)
-    FillScope fillScope = toolSettings.fillScope;  // Fill: what it may reach (radio buttons)
+    bool fillContiguous = toolSettings.fillContiguous;  // Fill, Wand: only the connected area (checkbox)
+    FillScope fillScope = toolSettings.fillScope;  // Fill, Wand: what they may reach (radio buttons)
     bool moveSnap = toolSettings.moveSnap;  // Select / Move: windows move by whole tiles (checkbox)
     auto paintColor = [&] { return tool == Tool::Eraser ? ERASE_COLOR : brushColor; };
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
+    PixelSelection pixelSelection;  // the pixels picked with the magic wand, if any
     int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
     int pickTile = -1;     // and the tile's index in it
     std::vector<SDL_Color> copiedTile;  // tile menu > Copy: its pixels, empty if none copied
@@ -247,7 +254,7 @@ int main(int, char**) {
     auto canPlaceOn = [&](const Tileset& t) {
         return !t.paintable() && pickTile >= 0 && t.tilesetId == pickTileset;
     };
-    // Window a Brush / Eraser / Fill / TileEdit / Offset stroke starting at world pixel (wx, wy) acts
+    // Window a Brush / Eraser / Fill / Wand / TileEdit / Offset stroke starting at world pixel (wx, wy) acts
     // on, given `hit`, the topmost window part under the mouse; -1 if none. The current layer,
     // even where other windows cover it; else the window clicked, where no other window overlaps
     // it and the tool has something to act on there (it then becomes the current layer).
@@ -366,6 +373,14 @@ int main(int, char**) {
         layers.scrollBy(0, h, (int)tilesets.size());  // keep the list in range
     };
 
+    // Delete the current selection, if any; a tileset or tilemap asks first.
+    auto deleteSelection = [&] {
+        int i = findWindow(tilesets, selection);
+        if (i < 0) return;
+        if (tilesets[i].paintable() || tilesets[i].isMap()) delDialog.show(tilesets, i);
+        else                                                removeWindow(i);
+    };
+
     // End any stroke, drag or pan: a dialog is about to take the button release.
     auto endDrags = [&] {
         paintTarget = -1;
@@ -414,6 +429,7 @@ int main(int, char**) {
         for (Tileset& t : tilesets) SDL_DestroyTexture(t.tex);
         tilesets = std::move(windows);
         selection = WindowRef{};
+        pixelSelection.clear();
         pickTileset = 0; pickTile = -1;
         layers.scroll = 0;
         savedSnapshot = projectSnapshot(tilesets);
@@ -769,7 +785,7 @@ int main(int, char**) {
                 Action act = Action::None;
                 bool consumed = true;
                 switch (e.type) {
-                case SDL_KEYDOWN:  // a held Delete key, still repeating, must not confirm
+                case SDL_KEYDOWN:  // a held Enter, still repeating, must not confirm
                     if (!e.key.repeat) act = delDialog.onKey(e.key.keysym.sym);
                     break;
                 case SDL_TEXTINPUT:   break;
@@ -940,6 +956,10 @@ int main(int, char**) {
                     break;
                 }
                 if (LayersPanel::contains(mx, w)) {  // so does the layers panel
+                    if (LayersPanel::overDelete(mx, my, w)) {
+                        if (e.button.button == SDL_BUTTON_LEFT) deleteSelection();
+                        break;
+                    }
                     int i = layers.layerAt(mx, my, w, h, (int)tilesets.size());
                     if (e.button.button == SDL_BUTTON_LEFT && i >= 0) {
                         selection = WindowRef{tilesets[i].kind, tilesets[i].id};
@@ -1000,7 +1020,7 @@ int main(int, char**) {
                         break;
                     }
                     if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::TileEdit ||
-                        tool == Tool::Offset || tool == Tool::Fill) {
+                        tool == Tool::Offset || tool == Tool::Fill || tool == Tool::Wand) {
                         // Start a stroke on the current layer, or on a window it is allowed to
                         // switch to; the window stays where it is in the window order.
                         int px, py;
@@ -1019,6 +1039,24 @@ int main(int, char**) {
                                 t.fill(px, py, brushColor, fillContiguous, oneTile);
                             } else if (src) {
                                 t.fillThrough(*src, px, py, brushColor, fillContiguous, oneTile);
+                            }
+                            break;
+                        }
+                        if (tool == Tool::Wand) {  // a single click too
+                            // Where the wand is blocked (windows overlap), the selection stays.
+                            if (target >= 0 || hit.index < 0) pixelSelection.clear();
+                            if (target < 0) break;
+                            const Tileset& t = tilesets[target];
+                            selection = WindowRef{t.kind, t.id};
+                            const Tileset* src = t.paintable() ? &t : findTileset(tilesets, t.tilesetId);
+                            SDL_Color from;
+                            if (!src) break;
+                            if (fillScope != FillScope::All) {
+                                pixelSelection.add(*src, t.similarPixels(*src, px, py, fillContiguous,
+                                                                         fillScope == FillScope::Tile));
+                            } else if (t.colorAt(px, py, src, from)) {
+                                for (const Tileset& s : tilesets)
+                                    if (s.paintable()) pixelSelection.add(s, pixelsColored(s, from));
                             }
                             break;
                         }
@@ -1177,6 +1215,7 @@ int main(int, char**) {
                     if (menu.open) menu.open = false;
                     else if (resizeTarget >= 0) resizeTarget = -1;  // cancel the resize drag
                     else if (paintTarget >= 0 && lineStroke) paintTarget = -1;  // or the line
+                    else if (!pixelSelection.empty()) pixelSelection.clear();
                     else requestLeave(Leave::Quit);
                     break;
                 case SDLK_SPACE:
@@ -1192,6 +1231,9 @@ int main(int, char**) {
                     else if (!e.key.repeat)              requestOpen({});
                     break;
                 case SDLK_f:      setTool(Tool::Fill); break;
+                case SDLK_w:
+                    if (!(e.key.keysym.mod & KMOD_CTRL)) setTool(Tool::Wand);
+                    break;
                 case SDLK_r:  // rotate the picked tile, which is also the tile menu's
                     if (tool != Tool::TileEdit || e.key.repeat || (e.key.keysym.mod & KMOD_CTRL)) break;
                     menu.open = false;
@@ -1220,14 +1262,11 @@ int main(int, char**) {
                     }
                     break;
                 }
-                case SDLK_DELETE: {  // delete the current selection; a tileset or tilemap asks first
-                    int i = findWindow(tilesets, selection);
-                    if (i < 0) break;
+                case SDLK_BACKSPACE: case SDLK_DELETE:  // clear the selected pixels, if any
+                    if (pixelSelection.empty() || paintTarget >= 0) break;  // or mid-stroke
                     menu.open = false;
-                    if (tilesets[i].paintable() || tilesets[i].isMap()) delDialog.show(tilesets, i);
-                    else                                                removeWindow(i);
+                    pixelSelection.erasePixels(tilesets);
                     break;
-                }
                 case SDLK_HOME:   cam.reset(w, h); break;
                 case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                     cam.zoomAt(w / 2.0f, h / 2.0f, +1); break;
@@ -1305,7 +1344,8 @@ int main(int, char**) {
                       PropertyBar::contains(mx, my, w) || DetailsPanel::contains(mx, my, w, h);
         Hit hover = idle && !overUI ? hitTest(tilesets, cam, mx, my) : Hit{};
         const bool tileTool = tool == Tool::TileEdit;
-        const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Fill;
+        const bool paintTool = tool == Tool::Brush || tool == Tool::Eraser ||
+                               tool == Tool::Fill || tool == Tool::Wand;
         const bool offsetTool = tool == Tool::Offset;
         // The window whose canvas the tool would act on: the one being painted, or under an idle
         // mouse (off title bars) the stroke target for brush / eraser / tile edit / offset, else
@@ -1379,6 +1419,8 @@ int main(int, char**) {
                 SDL_RenderDrawRect(renderer, &ring);
             }
         };
+        pixelSelection.prune(tilesets);
+        const int selIndex = findWindow(tilesets, selection);
         const Tileset* pickSrc = pickTile >= 0 ? findTileset(tilesets, pickTileset) : nullptr;
         std::vector<SDL_Rect> frames;  // screen frames, back to front, to grey covered borders
         for (const Tileset& t : tilesets) frames.push_back(layoutOf(cam, t).frame);
@@ -1392,7 +1434,10 @@ int main(int, char**) {
             // still cover it).
             if (tileTool && &t == pickSrc)
                 outlineTile(t, pickTile % t.cols(), pickTile / t.cols(), TILE_PICK_COLOR, 2);
+            if (showChrome && i != selIndex) pixelSelection.draw(renderer, cam, t, w, h);
         }
+        // Those of the current layer go over every window, as the tools reach it when covered.
+        if (showChrome && selIndex >= 0) pixelSelection.draw(renderer, cam, tilesets[selIndex], w, h);
 
         if (offsetSet && offsetShown >= 0) {  // the tile being shifted, or that a drag would shift
             const Tileset& t = *offsetSet;
@@ -1427,7 +1472,6 @@ int main(int, char**) {
                 SDL_RenderDrawRect(renderer, &ring);
             }
         };
-        int selIndex = findWindow(tilesets, selection);
         if (showChrome) {  // G hides the selection outlines too, to see the pixels alone
             if (selectHover >= 0 && selectHover != selIndex)
                 outlineWindow(selectHover, SDL_Color{255, 255, 255, 160}, 1);
@@ -1488,9 +1532,9 @@ int main(int, char**) {
                 SDL_RenderFillRect(renderer, &rc);
             });
         }
-        if (overTileset) {  // outline the pixel the tool would paint (white for the eraser)
+        if (overTileset) {  // outline the pixel the tool would paint (white for the eraser), or the wand start from
             SDL_Rect px = worldRect(cam, hoverPx, hoverPy, 1, 1);
-            SDL_Color c = tool == Tool::Eraser ? SDL_Color{255, 255, 255, 255} : brushColor;
+            SDL_Color c = tool == Tool::Eraser || tool == Tool::Wand ? SDL_Color{255, 255, 255, 255} : brushColor;
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 200);
             if (cam.zoom >= 3) SDL_RenderDrawRect(renderer, &px);
@@ -1504,7 +1548,8 @@ int main(int, char**) {
                           !menuOpen && !modal ? PropertyBar::itemAt(tool, mx, my) : -1);
         int layerHover = !menuOpen && !modal && !layers.reordering
                        ? layers.layerAt(mx, my, w, h, (int)tilesets.size()) : -1;
-        layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my);
+        layers.draw(renderer, w, h, tilesets, layerHover, selIndex, my,
+                    !menuOpen && !modal && !layers.reordering && LayersPanel::overDelete(mx, my, w));
         details.draw(renderer, w, h, tilesets, selIndex, mx, my, idle);
         drawHud(renderer, cam.zoom, brushColor, tileTool, pickSrc, pickTile, status, statusError);
         if (menu.open) menu.draw(renderer);

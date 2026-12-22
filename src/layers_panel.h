@@ -53,13 +53,24 @@ struct LayersPanel {
     // Rows list the windows front to back: the first row is the last (topmost) window.
     int layerAt(int sx, int sy, int sw, int sh, int count) const;
 
+    // Delete button at the right end of the header: it deletes the current selection.
+    static SDL_Rect deleteButton(int sw) {
+        return SDL_Rect{sw - PAD / 2 - (HEADER_H - 4), TOP + 2, HEADER_H - 4, HEADER_H - 5};
+    }
+    static bool overDelete(int sx, int sy, int sw) {
+        SDL_Point p{sx, sy};
+        SDL_Rect b = deleteButton(sw);
+        return SDL_PointInRect(&p, &b);
+    }
+
     // Scroll by `rows` (positive: down), kept within the list.
     void scrollBy(int rows, int sh, int count);
 
     // `hover` is the layer under the mouse and `selected` the current selection, -1 if none;
     // `my` is the mouse's screen y, for the drop marker while reordering.
+    // `deleteHover`: the mouse is over the delete button.
     void draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
-              int hover, int selected, int my);
+              int hover, int selected, int my, bool deleteHover);
 
 private:
     static int visibleRows(int sh) { return SDL_max(0, (sh - LIST_Y) / ROW_H); }

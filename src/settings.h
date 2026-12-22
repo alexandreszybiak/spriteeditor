@@ -6,8 +6,8 @@
 #include "toolbox.h"
 
 struct ToolSettings {
-    bool fillContiguous = true;                // Fill: only the connected area
-    FillScope fillScope = FillScope::TileSet;  // Fill: what it may reach
+    bool fillContiguous = true;                // Fill, Wand: only the connected area
+    FillScope fillScope = FillScope::TileSet;  // Fill, Wand: what they may reach
     bool moveSnap = true;                      // Select / Move: move windows by whole tiles
     static constexpr int MAX_RECENT = 8;
     std::vector<std::string> recent;           // project files opened or saved (UTF-8), latest first

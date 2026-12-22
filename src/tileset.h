@@ -104,6 +104,13 @@ struct Tileset {
     // Tileset: paint a line of pixels between two world pixels.
     void line(int x0, int y0, int x1, int y1, SDL_Color c);
 
+    // The pixels a paint bucket or magic wand click at world pixel (wx, wy) acts on, as indices
+    // into `source.pixels` (a pixel shown several times may be listed more than once): the ones
+    // `fill` and `fillThrough` below describe. `source`: the tileset itself, or for a TileMap /
+    // AnimationViewer the one it uses.
+    std::vector<int> similarPixels(const Tileset& source, int wx, int wy, bool contiguous,
+                                   bool oneTile) const;
+
     // Paint bucket. Tileset: from world pixel (wx, wy), give `c` to the pixels the same color
     // as that one: with `contiguous`, those connected to it through same-colored neighbors (up,
     // down, left, right); otherwise every such pixel. Within the tile under (wx, wy) with
@@ -152,6 +159,9 @@ void createAnimationViewer(std::vector<Tileset>& sets, int id, int wx, int wy, i
 // Paint bucket over every tileset: give `to` to all their pixels colored `from` (fully
 // transparent pixels all count as one color).
 void replaceColor(std::vector<Tileset>& sets, SDL_Color from, SDL_Color to);
+
+// Indices of the pixels of tileset `t` colored `c` (fully transparent pixels all count as one).
+std::vector<int> pixelsColored(const Tileset& t, SDL_Color c);
 
 // The tileset with this id, or nullptr if there is none.
 const Tileset* findTileset(const std::vector<Tileset>& sets, int id);

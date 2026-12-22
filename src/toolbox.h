@@ -13,14 +13,19 @@ struct Tileset;
 // Offset (O) drags the pixels of one Tileset tile around, wrapping within that tile.
 // Fill (F) is the paint bucket: a click recolors the area of same-colored pixels under it (see
 // Tileset::fill), with the Contiguous option of the property bar.
-enum class Tool { Move, Brush, Eraser, TileEdit, Offset, Fill };
+// Wand (W) is the magic wand: a click selects the pixels the paint bucket would recolor (see
+// PixelSelection), with the same options.
+enum class Tool { Move, Brush, Eraser, TileEdit, Offset, Fill, Wand };
+
+// Whether the tool has the Contiguous and scope options, which such tools share.
+inline bool hasFillOptions(Tool t) { return t == Tool::Fill || t == Tool::Wand; }
 
 // Thin vertical toolbox along the left edge of the screen, one button per tool.
 struct Toolbox {
     static constexpr int W = 44, BTN = 36, GAP = 4;  // screen pixels
     static constexpr int ICON = 12, ICON_SCALE = 2;  // icons are ICON x ICON, each px drawn 2x2
     static constexpr Tool TOOLS[] = {Tool::Move, Tool::Brush, Tool::Eraser, Tool::TileEdit,
-                                     Tool::Offset, Tool::Fill};
+                                     Tool::Offset, Tool::Fill, Tool::Wand};
     static constexpr int COUNT = (int)(sizeof TOOLS / sizeof TOOLS[0]);
     // Icon bitmaps. '#': outline, 's': arrow fill, 'h': handle, 'c': current brush color,
     // 'w': eraser body, 'p': eraser tip, 't': picked tile, 'g': other tiles, '.': empty.
@@ -43,10 +48,13 @@ struct Toolbox {
         {"....##......", "...#..#.....", "...#..#.....", "..########..",
          ".#cccccccc#.", ".#ssssssss#c", ".#ssssssss#c", "..#ssssss#.c",
          "..#ssssss#.c", "..#ssssss#..", "...######...", "............"},
+        {".......t....", "...t...t...t", "....t.....t.", ".......##...",
+         ".tt...###.tt", ".....hhh....", "....hhh.t...", "...hhh...t..",
+         "..hhh.......", ".hhh........", "hhh.........", "hh.........."},
     };
     // Names shown in the property bar, one per tool.
     static constexpr const char* NAMES[COUNT] = {"Select / Move", "Brush", "Eraser", "Tile Edit",
-                                                 "Offset", "Paint Bucket"};
+                                                 "Offset", "Paint Bucket", "Magic Wand"};
 
     static bool contains(int sx) { return sx >= 0 && sx < W; }
 
@@ -73,12 +81,12 @@ struct Toolbox {
                      SDL_Color brush);
 };
 
-// What the paint bucket may reach: the tile clicked, the window clicked (a tileset, or the
+// What the paint bucket and magic wand may reach: the tile clicked, the window clicked (a tileset, or the
 // pixels a tilemap shows), or every tileset (all pixels of the clicked color, in all of them).
 enum class FillScope { Tile, TileSet, All };
 
 // Tool property bar along the top of the screen (under the menu bar), between the toolbox and the
-// layers panel: the current tool's name, then its options (Fill: a Contiguous checkbox, disabled with the All
+// layers panel: the current tool's name, then its options (Fill and Wand: a Contiguous checkbox, disabled with the All
 // scope, and Tile / TileSet / All radio buttons for the scope; Select / Move: a Snap checkbox,
 // to move windows by whole tiles rather than by pixels).
 struct PropertyBar {

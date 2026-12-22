@@ -114,7 +114,7 @@ static SDL_Rect controlRect(int x, const char* label) {
 
 SDL_Rect PropertyBar::itemRect(Tool current, int item) {
     if (current == Tool::Move && item == ITEM_SNAP) return controlRect(optionsX(current), SNAP);
-    if (current != Tool::Fill || item < 0 || item >= ITEM_SCOPE + SCOPE_COUNT)
+    if (!hasFillOptions(current) || item < 0 || item >= ITEM_SCOPE + SCOPE_COUNT)
         return SDL_Rect{0, 0, 0, 0};
     SDL_Rect a = controlRect(optionsX(current), CONTIGUOUS);
     if (item == ITEM_CONTIGUOUS) return a;
@@ -194,8 +194,8 @@ void PropertyBar::draw(SDL_Renderer* r, int sw, Tool current, bool contiguous, F
     if (current == Tool::Move)
         drawCheckbox(r, current, ITEM_SNAP, SNAP, snap, true, hover);
 
-    if (current == Tool::Fill) {
-        // Contiguous means nothing when every tileset is filled: shown dimmed, unclickable.
+    if (hasFillOptions(current)) {
+        // Contiguous means nothing when every tileset is acted on: shown dimmed, unclickable.
         drawCheckbox(r, current, ITEM_CONTIGUOUS, CONTIGUOUS, contiguous,
                      scope != FillScope::All, hover);
         SDL_Rect area = itemRect(current, ITEM_CONTIGUOUS);

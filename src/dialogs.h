@@ -107,7 +107,7 @@ struct NewTileMapDialog {
 };
 
 // Modal "Delete Tileset" / "Delete TileMap" dialog: asks before deleting a tileset, with every
-// tilemap and animation viewer that uses it, or a tilemap (Enter / Delete: delete, Esc: cancel).
+// tilemap and animation viewer that uses it, or a tilemap (Enter: delete, Esc: cancel).
 struct DeleteDialog {
     enum class Action { None, Delete, Cancel };
     enum Button { NO_BUTTON = -1, CONFIRM = 0, CANCEL = 1 };

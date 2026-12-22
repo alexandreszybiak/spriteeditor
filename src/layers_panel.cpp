@@ -81,8 +81,23 @@ void LayersPanel::onBackspace() {
     if (!editText.empty()) editText.pop_back();
 }
 
+// Trash can centered in `b`, in the current draw color.
+static void drawTrash(SDL_Renderer* r, const SDL_Rect& b) {
+    const int x = b.x + b.w / 2 - 6, y = b.y + b.h / 2 - 7;  // 12 x 14
+    const SDL_Rect parts[] = {
+        {x + 4, y, 4, 1},       // handle
+        {x, y + 2, 12, 2},      // lid
+        {x + 1, y + 5, 1, 9},   // sides and bottom
+        {x + 10, y + 5, 1, 9},
+        {x + 2, y + 13, 8, 1},
+        {x + 4, y + 6, 1, 6},   // ribs
+        {x + 7, y + 6, 1, 6},
+    };
+    SDL_RenderFillRects(r, parts, (int)(sizeof parts / sizeof parts[0]));
+}
+
 void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tileset>& sets,
-                       int hover, int selected, int my) {
+                       int hover, int selected, int my, bool deleteHover) {
     const int count = (int)sets.size();
     clampScroll(sh, count);  // the window or the list may have shrunk
     const int x0 = sw - W;
@@ -96,6 +111,15 @@ void LayersPanel::draw(SDL_Renderer* r, int sw, int sh, const std::vector<Tilese
 
     SDL_SetRenderDrawColor(r, 160, 160, 172, 255);
     drawText(r, "LAYERS", x0 + PAD, TOP + PAD);
+    const SDL_Rect del = deleteButton(sw);
+    const bool canDelete = selected >= 0 && selected < count;
+    if (deleteHover && canDelete) {
+        SDL_SetRenderDrawColor(r, 66, 66, 78, 255);
+        SDL_RenderFillRect(r, &del);
+    }
+    const Uint8 fg = canDelete ? 230 : 90;  // dimmed with nothing selected
+    SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
+    drawTrash(r, del);
     SDL_SetRenderDrawColor(r, 255, 255, 255, 30);
     SDL_RenderDrawLine(r, x0 + 1, LIST_Y - 1, sw - 1, LIST_Y - 1);
 

@@ -431,7 +431,7 @@ void DeleteDialog::show(const std::vector<Tileset>& sets, int index) {
 DeleteDialog::Action DeleteDialog::onKey(SDL_Keycode key) {
     switch (key) {
     case SDLK_ESCAPE: return Action::Cancel;
-    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_DELETE: return Action::Delete;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return Action::Delete;
     default:          return Action::None;
     }
 }
