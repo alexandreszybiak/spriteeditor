@@ -1,6 +1,8 @@
 #include "settings.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 // The file is plain text, one "key=value" per line:
@@ -8,6 +10,7 @@
 //   fill_scope=tileset      (tile, tileset or all)
 //   move_snap=1
 //   project=C:\Art\hero.sprs   (UTF-8; left out for the default project)
+//   recent=C:\Art\hero.sprs    (one line per recent project, latest first)
 // Unknown keys and bad values are ignored, so older and newer versions can share it.
 
 static const char* const SCOPE_KEYS[PropertyBar::SCOPE_COUNT] = {"tile", "tileset", "all"};
@@ -22,6 +25,25 @@ static std::string settingsPath() {
     std::string path = std::string(dir) + "settings.ini";
     SDL_free(dir);
     return path;
+}
+
+// `path` with one kind of separator, so a file is always written the same way.
+static std::string preferredPath(const std::string& path) {
+    return std::filesystem::u8path(path).make_preferred().u8string();
+}
+
+void ToolSettings::removeRecent(const std::string& path) {
+    const std::string p = preferredPath(path);
+    recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const std::string& other) {
+        return SDL_strcasecmp(other.c_str(), p.c_str()) == 0;  // Windows ignores case
+    }), recent.end());
+}
+
+void ToolSettings::addRecent(const std::string& path) {
+    const std::string p = preferredPath(path);  // a copy: `path` may be an entry of `recent`
+    removeRecent(p);
+    recent.insert(recent.begin(), p);
+    if (recent.size() > MAX_RECENT) recent.resize(MAX_RECENT);
 }
 
 ToolSettings loadToolSettings() {
@@ -43,6 +65,8 @@ ToolSettings loadToolSettings() {
             s.moveSnap = value == "1";
         } else if (key == "project") {
             s.project = value;
+        } else if (key == "recent") {
+            if (!value.empty() && s.recent.size() < ToolSettings::MAX_RECENT) s.recent.push_back(value);
         } else if (key == "fill_scope") {
             for (int i = 0; i < PropertyBar::SCOPE_COUNT; ++i)
                 if (value == SCOPE_KEYS[i]) s.fillScope = (FillScope)i;
@@ -63,6 +87,7 @@ bool saveToolSettings(const ToolSettings& s) {
     std::fprintf(f, "fill_contiguous=%d\nfill_scope=%s\nmove_snap=%d\n", s.fillContiguous ? 1 : 0,
                  SCOPE_KEYS[(int)s.fillScope], s.moveSnap ? 1 : 0);
     if (!s.project.empty()) std::fprintf(f, "project=%s\n", s.project.c_str());
+    for (const std::string& path : s.recent) std::fprintf(f, "recent=%s\n", path.c_str());
     bool ok = std::fclose(f) == 0;
     if (!ok) std::fprintf(stderr, "Cannot write %s\n", path.c_str());
     return ok;

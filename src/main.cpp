@@ -1,6 +1,6 @@
 // SpriteEditor: infinite grid canvas with pan, zoom and pixel tilesets you can paint in.
 // Controls:
-//   Menus:   File (New, Open, Save, Save As) and Edit (Undo, Redo) in the menu bar along the top edge;
+//   Menus:   File (New, Open, Save, Save As, recent projects) and Edit (Undo, Redo) in the menu bar along the top edge;
 //            click a title, then an item, or press, drag and release. Esc or a click elsewhere
 //            closes the menu
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
@@ -91,12 +91,14 @@
 //   New:     Ctrl+N starts an empty project; with unsaved changes a dialog asks first, as for
 //            Quit. It has no file yet: its first save asks for one, as Save As does
 //   Open:    Ctrl+O asks for a project file and opens it in place of the current project; with
-//            unsaved changes a dialog asks first, as for Quit
+//            unsaved changes a dialog asks first, as for Quit. The File menu lists the last
+//            projects opened or saved; click one to open it (one whose file is gone is
+//            taken off the list)
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
-//            name, position, order) to the project's file, overwriting the last save: at first
-//            saves/project.sprs next to the exe. Ctrl+Shift+S (Save As) asks for another file,
-//            which becomes the project's. The last file opened or saved is loaded at
-//            startup
+//            name, position, order) to the project's file, overwriting the last save. A
+//            project without a file yet asks for one, as Save As does. Ctrl+Shift+S (Save As)
+//            asks for another file, which becomes the project's. The last file opened or saved
+//            is loaded at startup (none: saves/project.sprs next to the exe, if it exists)
 //   Quit:    Esc (closes the menu first) or closing the window. With unsaved changes (to the
 //            windows; the view does not count) a dialog asks first: Save (Enter) saves then
 //            quits, Discard quits without saving, Cancel (Esc) goes back to editing
@@ -107,6 +109,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 #include "camera.h"
@@ -177,10 +180,10 @@ int main(int, char**) {
     int nextTilesetId = 1;
     int nextTileMapId = 1;
     int nextViewerId = 1;  // AnimationViewer windows
-    // Property bar options and the last project file, kept in AppData between runs (saved
+    // Property bar options, the last project file and the recent ones, kept in AppData between runs (saved
     // whenever one changes).
     ToolSettings toolSettings = loadToolSettings();
-    std::string projectFile = toolSettings.project;  // what Save writes; empty after New: it asks
+    std::string projectFile = toolSettings.project;  // what Save writes; empty for a new project: it asks
     SavedView savedView;
     auto applyView = [&] {  // put the saved center point, if any, at the screen center
         if (savedView.zoom <= 0) { cam.reset(w, h); return; }
@@ -200,6 +203,9 @@ int main(int, char**) {
     if (loaded) {
         std::printf("Loaded %s\n", projectFile.c_str());
         applyView();
+        toolSettings.addRecent(projectFile);
+    } else {
+        projectFile.clear();  // a new project: its first save asks for a file
     }
     const char* status = nullptr;  // HUD message after a save, nullptr when none is shown
     bool statusError = false;
@@ -217,6 +223,7 @@ int main(int, char**) {
     bool historyPending = false;  // a click or key may have changed the windows since the last commit
     ContextMenu menu;
     MenuBar menuBar;
+    menuBar.recent = toolSettings.recent;
     LayersPanel layers;
     DetailsPanel details;  // along the bottom: the selection, and a viewer's frames
     NewTilesetDialog dialog;
@@ -371,12 +378,15 @@ int main(int, char**) {
         layers.cancelPress();
     };
 
-    // `path` is now the project's file: loaded at the next start.
+    // `path` is now the project's file: loaded at the next start, and first of the recent ones.
     auto setProjectFile = [&](const std::string& path) {
         projectFile = path;
         // The default file needs no remembering.
         const std::string remember = path == savePath() ? std::string() : path;
-        if (toolSettings.project == remember) return;
+        const std::vector<std::string> before = toolSettings.recent;
+        toolSettings.addRecent(path);
+        menuBar.recent = toolSettings.recent;
+        if (toolSettings.project == remember && toolSettings.recent == before) return;
         toolSettings.project = remember;
         saveToolSettings(toolSettings);
     };
@@ -422,11 +432,15 @@ int main(int, char**) {
         projectFile.clear();
         cam.reset(w, h);
     };
-    // Ask for a project file and open it. If canceled or unreadable, the current project stays.
+    std::string openTarget;  // the recent project to open, empty to ask for a file
+    // Open `openTarget`, or ask for a project file and open it. If canceled or unreadable, the
+    // current project stays.
     auto openProject = [&] {
         endDrags();
         bool failed = false;
-        std::string path = askOpenPath(window, projectFile.empty() ? savePath() : projectFile, failed);
+        std::string path = openTarget;
+        if (path.empty())
+            path = askOpenPath(window, projectFile.empty() ? savePath() : projectFile, failed);
         if (path.empty()) {
             if (failed) flashStatus("OPEN FAILED", true);
             return;
@@ -466,6 +480,20 @@ int main(int, char**) {
         menu.open = false;
         endDrags();
         quitDialog.show(why);
+    };
+
+    // Open a project: `path`, a recent one, or empty to ask for a file.
+    auto requestOpen = [&](const std::string& path) {
+        std::error_code ec;
+        if (!path.empty() && !std::filesystem::exists(std::filesystem::u8path(path), ec)) {
+            toolSettings.removeRecent(path);
+            menuBar.recent = toolSettings.recent;
+            saveToolSettings(toolSettings);
+            flashStatus("FILE NOT FOUND", true);
+            return;
+        }
+        openTarget = path;
+        requestLeave(Leave::Open);
     };
 
     // A click on the details panel's viewer button `b`: play from the current frame, stop on it,
@@ -521,11 +549,14 @@ int main(int, char**) {
         }
     };
 
-    // Run an item of the menu bar.
-    auto runMenuAction = [&](MenuAction action) {
+    // Run an item of the menu bar; `recent`: the project's index, for OpenRecent.
+    auto runMenuAction = [&](MenuAction action, int recent) {
         switch (action) {
         case MenuAction::New:    requestLeave(Leave::New); break;
-        case MenuAction::Open:   requestLeave(Leave::Open); break;
+        case MenuAction::Open:   requestOpen({}); break;
+        case MenuAction::OpenRecent:  // a copy: the list changes
+            requestOpen(std::string(menuBar.recent[recent]));
+            break;
         case MenuAction::Save:   saveNow(); break;
         case MenuAction::SaveAs: saveAs(); break;
         case MenuAction::Undo:   stepHistory(false); break;
@@ -1032,8 +1063,9 @@ int main(int, char**) {
                         (action == MenuAction::Redo && !history.canRedo()))
                         break;  // dimmed: the menu stays open
                     if (action != MenuAction::None) {
+                        const int recent = menuBar.recentAt(e.button.x, e.button.y);
                         menuBar.close();
-                        runMenuAction(action);
+                        runMenuAction(action, recent);
                     }
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     if (resizeTarget >= 0) finishResize();
@@ -1141,7 +1173,7 @@ int main(int, char**) {
                 case SDLK_t:      setTool(Tool::TileEdit); break;
                 case SDLK_o:
                     if (!(e.key.keysym.mod & KMOD_CTRL)) setTool(Tool::Offset);
-                    else if (!e.key.repeat)              requestLeave(Leave::Open);
+                    else if (!e.key.repeat)              requestOpen({});
                     break;
                 case SDLK_f:      setTool(Tool::Fill); break;
                 case SDLK_g:      showChrome = !showChrome; break;

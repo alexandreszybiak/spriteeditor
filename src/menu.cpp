@@ -1,6 +1,27 @@
 #include "menu.h"
 #include "text.h"
 
+// The file name and the folder of a path, as the File menu shows a recent project.
+static std::string nameOf(const std::string& path) {
+    return path.substr(path.find_last_of("/\\") + 1);  // npos + 1 is 0: all of it
+}
+static std::string folderOf(const std::string& path) {
+    size_t slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
+
+// `s` cut to fit `maxW` pixels, with "..." for the part removed: its start or its end.
+static std::string shorten(std::string s, int maxW, bool cutStart) {
+    if (textWidth(s.c_str()) <= maxW) return s;
+    while (!s.empty()) {
+        if (cutStart) s.erase(0, 1);
+        else          s.pop_back();
+        const std::string cut = cutStart ? "..." + s : s + "...";
+        if (textWidth(cut.c_str()) <= maxW) return cut;
+    }
+    return "...";
+}
+
 int ContextMenu::width() const {
     int w = 0;
     for (const char* s : ITEMS) w = SDL_max(w, textWidth(s));
@@ -59,6 +80,11 @@ int MenuBar::titleAt(int sx, int sy) {
     return -1;
 }
 
+int MenuBar::rowCount() const {
+    if (!isOpen()) return 0;
+    return MENUS[open].count + (open == FILE_MENU && !recent.empty() ? 1 + (int)recent.size() : 0);
+}
+
 SDL_Rect MenuBar::box() const {
     if (!isOpen()) return SDL_Rect{0, 0, 0, 0};
     const Menu& m = MENUS[open];
@@ -67,8 +93,13 @@ SDL_Rect MenuBar::box() const {
         labels = SDL_max(labels, textWidth(m.items[i].label));
         shortcuts = SDL_max(shortcuts, textWidth(m.items[i].shortcut));
     }
+    if (rowCount() > m.count)
+        for (const std::string& path : recent) {
+            labels = SDL_max(labels, SDL_min(textWidth(nameOf(path).c_str()), NAME_MAX_W));
+            shortcuts = SDL_max(shortcuts, SDL_min(textWidth(folderOf(path).c_str()), FOLDER_MAX_W));
+        }
     return SDL_Rect{titleRect(open).x, MENU_BAR_H, labels + 30 + shortcuts + 2 * PAD,
-                    m.count * ITEM_H};
+                    rowCount() * ITEM_H};
 }
 
 int MenuBar::itemAt(int sx, int sy) const {
@@ -79,7 +110,14 @@ int MenuBar::itemAt(int sx, int sy) const {
 
 MenuAction MenuBar::actionAt(int sx, int sy) const {
     int i = itemAt(sx, sy);
-    return i >= 0 ? MENUS[open].items[i].action : MenuAction::None;
+    if (i < 0) return MenuAction::None;
+    if (i < MENUS[open].count) return MENUS[open].items[i].action;
+    return recentAt(sx, sy) >= 0 ? MenuAction::OpenRecent : MenuAction::None;
+}
+
+int MenuBar::recentAt(int sx, int sy) const {
+    int i = itemAt(sx, sy);
+    return i >= 0 && i > MENUS[open].count ? i - MENUS[open].count - 1 : -1;
 }
 
 void MenuBar::draw(SDL_Renderer* r, int sw, int mx, int my, bool hover, bool canUndo,
@@ -110,10 +148,26 @@ void MenuBar::draw(SDL_Renderer* r, int sw, int mx, int my, bool hover, bool can
     SDL_SetRenderDrawColor(r, 44, 44, 52, 255);
     SDL_RenderFillRect(r, &b);
     const int hotItem = hover ? itemAt(mx, my) : -1;
-    for (int i = 0; i < MENUS[open].count; ++i) {
-        const Item& item = MENUS[open].items[i];
-        const bool enabled = item.action == MenuAction::Undo ? canUndo
-                           : item.action == MenuAction::Redo ? canRedo : true;
+    const int items = MENUS[open].count;
+    for (int i = 0; i < rowCount(); ++i) {
+        std::string label, right;  // right: the shortcut, or a recent project's folder
+        bool enabled = true;
+        if (i < items) {
+            const Item& item = MENUS[open].items[i];
+            label = item.label;
+            right = item.shortcut;
+            enabled = item.action == MenuAction::Undo ? canUndo
+                    : item.action == MenuAction::Redo ? canRedo : true;
+        } else if (i == items) {
+            label = "Recent Projects";
+            enabled = false;  // a heading, under a separator line
+            SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
+            SDL_RenderDrawLine(r, b.x + 1, b.y + i * ITEM_H, b.x + b.w - 2, b.y + i * ITEM_H);
+        } else {
+            const std::string& path = recent[i - items - 1];
+            label = shorten(nameOf(path), NAME_MAX_W, false);
+            right = shorten(folderOf(path), FOLDER_MAX_W, true);
+        }
         const int y = b.y + i * ITEM_H, textY = y + (ITEM_H - TEXT_H) / 2;
         if (i == hotItem && enabled) {
             SDL_Rect hl{b.x + 1, y + 1, b.w - 2, ITEM_H - 2};
@@ -122,9 +176,9 @@ void MenuBar::draw(SDL_Renderer* r, int sw, int mx, int my, bool hover, bool can
         }
         const Uint8 fg = enabled ? 230 : 110;
         SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
-        drawText(r, item.label, b.x + PAD, textY);
+        drawText(r, label.c_str(), b.x + PAD, textY);
         SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 170);
-        drawText(r, item.shortcut, b.x + b.w - PAD - textWidth(item.shortcut), textY);
+        drawText(r, right.c_str(), b.x + b.w - PAD - textWidth(right.c_str()), textY);
     }
     SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
     SDL_RenderDrawRect(r, &b);

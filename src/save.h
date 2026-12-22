@@ -5,7 +5,8 @@
 #include <vector>
 #include "tileset.h"
 
-// The save file: saves/project.sprs in the folder the exe is in. Each save overwrites it.
+// The default project file: saves/project.sprs in the folder the exe is in. Loaded at startup when
+// no other project is remembered, and what Save As suggests for a new project.
 std::string savePath();
 
 // The view: the world point at the center of the screen, and the zoom level. Saved as the
