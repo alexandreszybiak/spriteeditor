@@ -5,14 +5,14 @@
 //            closes the menu
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
 //   Zoom:    integer levels 1x-16x; mouse wheel (around the cursor); +/- keys (around screen center)
-//   Pick:    right-click (without dragging) on a window's content: with brush, eraser or paint
+//   Pick:    Alt + left-click on a window's content: with brush, eraser or paint
 //            bucket, the brush color becomes the color shown there (the topmost non-transparent
 //            pixel, through transparent pixels and empty cells); with tile edit, the picked
 //            tile becomes the tileset tile under it, or the tile a tilemap cell or animation
-//            viewer shows, through empty cells to the windows beneath (with other tools, or
-//            where there is nothing to pick, nothing happens)
-//   Tile menu: with tile edit, right-click (without dragging) on a tile of a tileset also opens a
-//            menu acting on that tile: Copy, Paste (replaces its pixels with the copied tile's;
+//            viewer shows, through empty cells to the windows beneath (nothing happens where
+//            there is nothing to pick; other tools ignore Alt)
+//   Tile menu: with tile edit, right-click (without dragging) on a tile of a tileset picks it and
+//            opens a menu acting on it: Copy, Paste (replaces its pixels with the copied tile's;
 //            dimmed until a tile of the same size is copied), Rotate (90 degrees clockwise) and
 //            Mirror (left to right). R rotates the picked tile (the one outlined) without the menu
 //   Menu:    right-click (without dragging) on the empty background, outside every window
@@ -284,13 +284,19 @@ int main(int, char**) {
         return ok ? sole : -1;
     };
 
-    // Right-click (without dragging) at screen (sx, sy), world pixel (wx, wy), over a window's
-    // content. Brush / Eraser / Fill: the brush color becomes the topmost non-transparent pixel
+    // Whether Alt + left-click picks with the current tool.
+    auto canPick = [&] {
+        return tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Fill || tool == Tool::TileEdit;
+    };
+    // Alt + left-click at screen (sx, sy), world pixel (wx, wy), over a window's content.
+    // Brush / Eraser / Fill: the brush color becomes the topmost non-transparent pixel
     // shown there (through transparent pixels and empty cells). TileEdit: the picked tile becomes
     // the tile under the mouse in a tileset, or the one a tilemap cell or viewer frame shows (the
-    // topmost window with a tile there, through empty cells); on a tileset, the menu to change that
-    // tile opens too. False if there is nothing to pick.
-    auto pickUnder = [&](int sx, int sy, int wx, int wy) {
+    // topmost window with a tile there, through empty cells). With `tileMenu` (a right-click), only
+    // a tileset's tile is picked, with TileEdit, and the menu to change it opens. False if there
+    // is nothing to pick.
+    auto pickUnder = [&](int sx, int sy, int wx, int wy, bool tileMenu) {
+        if (tileMenu && tool != Tool::TileEdit) return false;
         Hit hit = hitTest(tilesets, cam, sx, sy);
         if (hit.part != Part::Body) return false;
         if (tool == Tool::TileEdit) {
@@ -301,8 +307,9 @@ int main(int, char**) {
                 if (!t.contains(wx, wy)) continue;
                 if (t.paintable()) {
                     pickTileset = t.id; pickTile = t.tileIndexAt(wx, wy);
-                    menu.showTile(sx, sy, t.id, pickTile,
-                                  copiedTile.size() == (size_t)t.tile * t.tile, w, h);
+                    if (tileMenu)
+                        menu.showTile(sx, sy, t.id, pickTile,
+                                      copiedTile.size() == (size_t)t.tile * t.tile, w, h);
                     return true;
                 }
                 const Tileset* src = findTileset(tilesets, t.tilesetId);
@@ -310,12 +317,13 @@ int main(int, char**) {
                 t.cellAt(wx, wy, col, row);
                 int index = t.cellTile(col, row);
                 if (!src || index < 0 || index >= src->tileCount()) continue;
+                if (tileMenu) return false;  // the menu is only for a tileset's own tiles
                 pickTileset = src->id; pickTile = index;
                 return true;
             }
             return false;
         }
-        if (tool != Tool::Brush && tool != Tool::Eraser && tool != Tool::Fill) return false;
+        if (!canPick()) return false;
         int i = pickWindow(tilesets, wx, wy);
         if (i < 0) return false;
         const Tileset& t = tilesets[i];
@@ -1047,6 +1055,12 @@ int main(int, char**) {
                     rightStartX = mx; rightStartY = my;
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
                     Hit hit = hitTest(tilesets, cam, mx, my);
+                    if ((SDL_GetModState() & KMOD_ALT) && canPick() && hit.part == Part::Body) {
+                        int px, py;  // pick the color or tile there, and paint nothing
+                        worldPixel(mx, my, px, py);
+                        pickUnder(mx, my, px, py, false);
+                        break;
+                    }
                     // A click on a window's frame (title bar or border) selects it, with any
                     // tool, without changing the layer order; the title bar drags it.
                     const bool onFrame = hit.part == Part::Title || hit.part == Part::Border;
@@ -1153,12 +1167,12 @@ int main(int, char**) {
                     rightDown = false;
                     int px, py;
                     worldPixel(e.button.x, e.button.y, px, py);
-                    // The add menu only on the empty background; over a window, a pick (which
-                    // opens the tile menu on a tileset with TileEdit).
+                    // The add menu only on the empty background; with TileEdit, the tile
+                    // menu on a tileset's tile.
                     if (hitTest(tilesets, cam, e.button.x, e.button.y).index < 0)
                         menu.showCanvas(e.button.x, e.button.y, px, py, w, h);
                     else
-                        pickUnder(e.button.x, e.button.y, px, py);
+                        pickUnder(e.button.x, e.button.y, px, py, true);
                 } else if (e.button.button == SDL_BUTTON_LEFT && menuBar.isOpen()) {
                     MenuAction action = menuBar.actionAt(e.button.x, e.button.y);
                     if ((action == MenuAction::Undo && !history.canUndo()) ||
@@ -1408,7 +1422,9 @@ int main(int, char**) {
         // The window whose canvas the tool would act on: the one being painted, or under an idle
         // mouse (off title bars) the stroke target for brush / eraser / tile edit / offset, else
         // the topmost window.
-        bool canAim = idle && !overUI && hover.part != Part::Title;
+        // With Alt held, a click picks a color or tile instead.
+        const bool picking = (SDL_GetModState() & KMOD_ALT) && canPick() && hover.part == Part::Body;
+        bool canAim = idle && !overUI && hover.part != Part::Title && !picking;
         int strokeIndex = canAim && (paintTool || tileTool || offsetTool)
                         ? strokeTarget(hoverPx, hoverPy, hover) : -1;
         int aimIndex = paintTarget >= 0 ? paintTarget
@@ -1447,7 +1463,7 @@ int main(int, char**) {
                          : selectHover >= 0 ? grabCursor  // select / move: a drag moves it
                          : offsetSet && offsetShown >= 0 ? panCursor
                          : tileBlocked || paintBlocked || offsetBlocked ? noCursor
-                         : overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
+                         : picking || overTileset || pickingTile || placingTile ? brushCursor : arrowCursor;
         if (want != curCursor) { SDL_SetCursor(want); curCursor = want; }
         int activeFrame = dragTarget >= 0 ? dragTarget
                         : resizeTarget >= 0 ? resizeTarget
