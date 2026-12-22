@@ -4,7 +4,7 @@
 #include <string>
 
 // Ask where to save the project, starting from `current` (a UTF-8 path: its folder, if it
-// exists, and its file name). Blocks until answered; asks before choosing an existing file.
+// exists, and its file name; may be empty). Blocks until answered; asks before choosing an existing file.
 // Returns the UTF-8 path chosen, empty if canceled. `failed` tells an error (logged) from that.
 std::string askSavePath(SDL_Window* owner, const std::string& current, bool& failed);
 

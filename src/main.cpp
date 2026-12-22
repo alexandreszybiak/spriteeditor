@@ -97,8 +97,8 @@
 //   Save:    Ctrl+S saves the view (center and zoom) and every tileset and tilemap (content,
 //            name, position, order) to the project's file, overwriting the last save. A
 //            project without a file yet asks for one, as Save As does. Ctrl+Shift+S (Save As)
-//            asks for another file, which becomes the project's. The last file opened or saved
-//            is loaded at startup (none: saves/project.sprs next to the exe, if it exists)
+//            asks for another file, which becomes the project's. The app always starts on
+//            an empty project
 //   Quit:    Esc (closes the menu first) or closing the window. With unsaved changes (to the
 //            windows; the view does not count) a dialog asks first: Save (Enter) saves then
 //            quits, Discard quits without saving, Cancel (Esc) goes back to editing
@@ -180,10 +180,10 @@ int main(int, char**) {
     int nextTilesetId = 1;
     int nextTileMapId = 1;
     int nextViewerId = 1;  // AnimationViewer windows
-    // Property bar options, the last project file and the recent ones, kept in AppData between runs (saved
+    // Property bar options and the recent project files, kept in AppData between runs (saved
     // whenever one changes).
     ToolSettings toolSettings = loadToolSettings();
-    std::string projectFile = toolSettings.project;  // what Save writes; empty for a new project: it asks
+    std::string projectFile;  // what Save writes; empty for a new project: it asks
     SavedView savedView;
     auto applyView = [&] {  // put the saved center point, if any, at the screen center
         if (savedView.zoom <= 0) { cam.reset(w, h); return; }
@@ -191,22 +191,6 @@ int main(int, char**) {
         cam.x = savedView.centerX - w / 2.0f / cam.zoom;
         cam.y = savedView.centerY - h / 2.0f / cam.zoom;
     };
-    auto load = [&] {
-        return loadProject(renderer, projectFile, tilesets, savedView, nextTilesetId,
-                           nextTileMapId, nextViewerId);
-    };
-    bool loaded = !projectFile.empty() && load();
-    if (!loaded) {  // none remembered, or it is gone or unreadable
-        projectFile = savePath();
-        loaded = load();
-    }
-    if (loaded) {
-        std::printf("Loaded %s\n", projectFile.c_str());
-        applyView();
-        toolSettings.addRecent(projectFile);
-    } else {
-        projectFile.clear();  // a new project: its first save asks for a file
-    }
     const char* status = nullptr;  // HUD message after a save, nullptr when none is shown
     bool statusError = false;
     Uint32 statusUntil = 0;        // SDL_GetTicks() time the message disappears
@@ -378,17 +362,13 @@ int main(int, char**) {
         layers.cancelPress();
     };
 
-    // `path` is now the project's file: loaded at the next start, and first of the recent ones.
+    // `path` is now the project's file, and first of the recent ones.
     auto setProjectFile = [&](const std::string& path) {
         projectFile = path;
-        // The default file needs no remembering.
-        const std::string remember = path == savePath() ? std::string() : path;
         const std::vector<std::string> before = toolSettings.recent;
         toolSettings.addRecent(path);
         menuBar.recent = toolSettings.recent;
-        if (toolSettings.project == remember && toolSettings.recent == before) return;
-        toolSettings.project = remember;
-        saveToolSettings(toolSettings);
+        if (toolSettings.recent != before) saveToolSettings(toolSettings);
     };
 
     // Write the project to `path`, which becomes its file, and say how it went in the HUD.
@@ -406,7 +386,7 @@ int main(int, char**) {
     auto saveAs = [&] {
         endDrags();
         bool failed = false;
-        std::string path = askSavePath(window, projectFile.empty() ? savePath() : projectFile, failed);
+        std::string path = askSavePath(window, projectFile, failed);
         if (failed) flashStatus("SAVE FAILED", true);
         return !path.empty() && saveTo(path);
     };
@@ -439,8 +419,7 @@ int main(int, char**) {
         endDrags();
         bool failed = false;
         std::string path = openTarget;
-        if (path.empty())
-            path = askOpenPath(window, projectFile.empty() ? savePath() : projectFile, failed);
+        if (path.empty()) path = askOpenPath(window, projectFile, failed);
         if (path.empty()) {
             if (failed) flashStatus("OPEN FAILED", true);
             return;

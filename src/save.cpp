@@ -92,15 +92,6 @@ std::vector<unsigned char> projectSnapshot(const std::vector<Tileset>& sets) {
     return std::move(w.buf);
 }
 
-std::string savePath() {
-    std::string dir;
-    if (char* base = SDL_GetBasePath()) {  // ends with a separator
-        dir = base;
-        SDL_free(base);
-    }
-    return dir + "saves/project.sprs";
-}
-
 bool saveProject(const std::string& path, const std::vector<Tileset>& sets, const SavedView& view) {
     std::error_code ec;
     fs::path target = fs::u8path(path);

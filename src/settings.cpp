@@ -9,8 +9,8 @@
 //   fill_contiguous=1
 //   fill_scope=tileset      (tile, tileset or all)
 //   move_snap=1
-//   project=C:\Art\hero.sprs   (UTF-8; left out for the default project)
-//   recent=C:\Art\hero.sprs    (one line per recent project, latest first)
+//   recent=C:\Art\hero.sprs    (UTF-8; one line per recent project, latest first)
+//   project=...                (from older versions, the last project: read as a recent one)
 // Unknown keys and bad values are ignored, so older and newer versions can share it.
 
 static const char* const SCOPE_KEYS[PropertyBar::SCOPE_COUNT] = {"tile", "tileset", "all"};
@@ -52,6 +52,7 @@ ToolSettings loadToolSettings() {
     if (path.empty()) return s;
     FILE* f = std::fopen(path.c_str(), "r");
     if (!f) return s;  // first run: no file yet
+    std::string lastProject;  // the "project" key of older versions
     char line[4096];
     while (std::fgets(line, sizeof line, f)) {
         line[std::strcspn(line, "\r\n")] = '\0';
@@ -64,7 +65,7 @@ ToolSettings loadToolSettings() {
         } else if (key == "move_snap" && (value == "0" || value == "1")) {
             s.moveSnap = value == "1";
         } else if (key == "project") {
-            s.project = value;
+            lastProject = value;
         } else if (key == "recent") {
             if (!value.empty() && s.recent.size() < ToolSettings::MAX_RECENT) s.recent.push_back(value);
         } else if (key == "fill_scope") {
@@ -73,6 +74,7 @@ ToolSettings loadToolSettings() {
         }
     }
     std::fclose(f);
+    if (!lastProject.empty()) s.addRecent(lastProject);
     return s;
 }
 
@@ -86,7 +88,6 @@ bool saveToolSettings(const ToolSettings& s) {
     }
     std::fprintf(f, "fill_contiguous=%d\nfill_scope=%s\nmove_snap=%d\n", s.fillContiguous ? 1 : 0,
                  SCOPE_KEYS[(int)s.fillScope], s.moveSnap ? 1 : 0);
-    if (!s.project.empty()) std::fprintf(f, "project=%s\n", s.project.c_str());
     for (const std::string& path : s.recent) std::fprintf(f, "recent=%s\n", path.c_str());
     bool ok = std::fclose(f) == 0;
     if (!ok) std::fprintf(stderr, "Cannot write %s\n", path.c_str());
