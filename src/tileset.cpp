@@ -75,6 +75,24 @@ void Tileset::offsetTile(int index, const std::vector<SDL_Color>& original, int 
     dirty = true;
 }
 
+void Tileset::rotateTile(int index) {
+    const std::vector<SDL_Color> before = tilePixels(index);
+    if (before.empty()) return;
+    std::vector<SDL_Color> after(before.size());
+    for (int ty = 0; ty < tile; ++ty)
+        for (int tx = 0; tx < tile; ++tx)  // the left column, read upwards, becomes the top row
+            after[(size_t)ty * tile + tx] = before[(size_t)(tile - 1 - tx) * tile + ty];
+    setTilePixels(index, after);
+}
+
+void Tileset::mirrorTile(int index) {
+    std::vector<SDL_Color> px = tilePixels(index);
+    if (px.empty()) return;
+    for (int ty = 0; ty < tile; ++ty)
+        std::reverse(px.begin() + ty * tile, px.begin() + (ty + 1) * tile);
+    setTilePixels(index, px);
+}
+
 void Tileset::setCell(int col, int row, int index) {
     if (col < 0 || row < 0 || col >= cols() || row >= rows()) return;
     if (isMap()) tiles[(size_t)row * cols() + col] = index;

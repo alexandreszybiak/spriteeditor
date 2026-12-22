@@ -24,40 +24,59 @@ static std::string shorten(std::string s, int maxW, bool cutStart) {
 
 int ContextMenu::width() const {
     int w = 0;
-    for (const char* s : ITEMS) w = SDL_max(w, textWidth(s));
+    for (const Item& i : items) w = SDL_max(w, textWidth(i.label));
     return w + 2 * PAD + 40;
 }
 
-void ContextMenu::show(int sx, int sy, int worldX, int worldY, int sw, int sh) {
-    open = true;
+void ContextMenu::showCanvas(int sx, int sy, int worldX, int worldY, int sw, int sh) {
     wx = worldX; wy = worldY;
+    items = {{"Add Tileset", Action::AddTileset, true},
+             {"Add TileMap", Action::AddTileMap, true},
+             {"Add AnimationViewer", Action::AddViewer, true}};
+    place(sx, sy, sw, sh);
+}
+
+void ContextMenu::showTile(int sx, int sy, int tileset, int index, bool canPaste, int sw, int sh) {
+    tilesetId = tileset; tile = index;
+    items = {{"Copy", Action::CopyTile, true},
+             {"Paste", Action::PasteTile, canPaste},
+             {"Rotate", Action::RotateTile, true, "R"},
+             {"Mirror", Action::MirrorTile, true}};
+    place(sx, sy, sw, sh);
+}
+
+void ContextMenu::place(int sx, int sy, int sw, int sh) {
+    open = true;
     x = SDL_min(sx, sw - width());   // keep it on screen
-    y = SDL_min(sy, sh - COUNT * ITEM_H);
+    y = SDL_min(sy, sh - height());
     hover = -1;
 }
 
 int ContextMenu::itemAt(int sx, int sy) const {
     if (sx < x || sx >= x + width() || sy < y) return -1;
     int i = (sy - y) / ITEM_H;
-    return i < COUNT ? i : -1;
+    return i < (int)items.size() ? i : -1;
 }
 
 void ContextMenu::draw(SDL_Renderer* r) const {
-    SDL_Rect box{x, y, width(), COUNT * ITEM_H};
+    SDL_Rect box{x, y, width(), height()};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 90);  // drop shadow
     SDL_Rect shadow{box.x + 3, box.y + 3, box.w, box.h};
     SDL_RenderFillRect(r, &shadow);
     SDL_SetRenderDrawColor(r, 44, 44, 52, 255);
     SDL_RenderFillRect(r, &box);
-    for (int i = 0; i < COUNT; ++i) {
-        if (i == hover) {
+    for (int i = 0; i < (int)items.size(); ++i) {
+        if (i == hover && items[i].enabled) {
             SDL_Rect hl{x + 1, y + i * ITEM_H + 1, box.w - 2, ITEM_H - 2};
             SDL_SetRenderDrawColor(r, 70, 110, 200, 255);
             SDL_RenderFillRect(r, &hl);
         }
-        SDL_SetRenderDrawColor(r, 230, 230, 235, 255);
-        drawText(r, ITEMS[i], x + PAD, y + i * ITEM_H + PAD);
+        const Uint8 fg = items[i].enabled ? 230 : 110;
+        SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 255);
+        drawText(r, items[i].label, x + PAD, y + i * ITEM_H + PAD);
+        SDL_SetRenderDrawColor(r, fg, fg, fg + 5, 170);
+        drawText(r, items[i].shortcut, x + box.w - PAD - textWidth(items[i].shortcut), y + i * ITEM_H + PAD);
     }
     SDL_SetRenderDrawColor(r, 255, 255, 255, 50);
     SDL_RenderDrawRect(r, &box);

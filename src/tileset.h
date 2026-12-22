@@ -94,6 +94,13 @@ struct Tileset {
     // pixels, wrapping around within the tile: pixels pushed off one edge come back on the other.
     void offsetTile(int index, const std::vector<SDL_Color>& original, int dx, int dy);
 
+    // Tileset: replace tile `index`'s pixels with `source` (as tilePixels gives them); nothing
+    // happens if they are from a tile of another size.
+    void setTilePixels(int index, const std::vector<SDL_Color>& source) { offsetTile(index, source, 0, 0); }
+    // Tileset: turn tile `index` 90 degrees clockwise, or flip it left to right.
+    void rotateTile(int index);
+    void mirrorTile(int index);
+
     // Tileset: paint a line of pixels between two world pixels.
     void line(int x0, int y0, int x1, int y1, SDL_Color c);
 

@@ -11,6 +11,10 @@
 //            tile becomes the tileset tile under it, or the tile a tilemap cell or animation
 //            viewer shows, through empty cells to the windows beneath (with other tools, or
 //            where there is nothing to pick, nothing happens)
+//   Tile menu: with tile edit, right-click (without dragging) on a tile of a tileset also opens a
+//            menu acting on that tile: Copy, Paste (replaces its pixels with the copied tile's;
+//            dimmed until a tile of the same size is copied), Rotate (90 degrees clockwise) and
+//            Mirror (left to right). R rotates the picked tile (the one outlined) without the menu
 //   Menu:    right-click (without dragging) on the empty background, outside every window
 //            (frames included) > Add Tileset, which asks for the tile size and the tileset
 //            size in tiles (Tab / click: next field, Up/Down: +-1, Enter: create, Esc: cancel)
@@ -227,6 +231,7 @@ int main(int, char**) {
     WindowRef selection;   // CurrentSelection: the window picked with the Select tool, if any
     int pickTileset = 0;  // TileEdit: id of the tileset the picked tile is from, 0 if none picked
     int pickTile = -1;     // and the tile's index in it
+    std::vector<SDL_Color> copiedTile;  // tile menu > Copy: its pixels, empty if none copied
     // Index of the only window whose canvas holds world pixel (wx, wy), -1 if none or several.
     auto soleWindowAt = [&](int wx, int wy) {
         int found = -1;
@@ -268,7 +273,8 @@ int main(int, char**) {
     // content. Brush / Eraser / Fill: the brush color becomes the topmost non-transparent pixel
     // shown there (through transparent pixels and empty cells). TileEdit: the picked tile becomes
     // the tile under the mouse in a tileset, or the one a tilemap cell or viewer frame shows (the
-    // topmost window with a tile there, through empty cells). False if there is nothing to pick.
+    // topmost window with a tile there, through empty cells); on a tileset, the menu to change that
+    // tile opens too. False if there is nothing to pick.
     auto pickUnder = [&](int sx, int sy, int wx, int wy) {
         Hit hit = hitTest(tilesets, cam, sx, sy);
         if (hit.part != Part::Body) return false;
@@ -280,6 +286,8 @@ int main(int, char**) {
                 if (!t.contains(wx, wy)) continue;
                 if (t.paintable()) {
                     pickTileset = t.id; pickTile = t.tileIndexAt(wx, wy);
+                    menu.showTile(sx, sy, t.id, pickTile,
+                                  copiedTile.size() == (size_t)t.tile * t.tile, w, h);
                     return true;
                 }
                 const Tileset* src = findTileset(tilesets, t.tilesetId);
@@ -402,6 +410,7 @@ int main(int, char**) {
     // Put another project's windows in place of the current ones, saved and with nothing to undo.
     auto replaceWindows = [&](std::vector<Tileset> windows) {
         endDrags();
+        menu.open = false;  // it may be about a tile of the old project
         for (Tileset& t : tilesets) SDL_DestroyTexture(t.tex);
         tilesets = std::move(windows);
         selection = WindowRef{};
@@ -547,6 +556,24 @@ int main(int, char**) {
         case MenuAction::Undo:   stepHistory(false); break;
         case MenuAction::Redo:   stepHistory(true); break;
         case MenuAction::None:   break;
+        }
+    };
+
+    // Run an item of the right-click menu.
+    auto runContextAction = [&](ContextMenu::Action action) {
+        using Action = ContextMenu::Action;
+        Tileset* t = findTileset(tilesets, menu.tilesetId);  // for the tile actions
+        switch (action) {
+        // The dialogs keep the clicked world point; the new window's corner is snapped to its
+        // tile size once that is known (see snapToTile).
+        case Action::AddTileset: dialog.show(menu.wx, menu.wy); break;  // asks for the size
+        case Action::AddTileMap: mapDialog.show(menu.wx, menu.wy, tilesets, false); break;  // and the tileset
+        case Action::AddViewer:  mapDialog.show(menu.wx, menu.wy, tilesets, true); break;
+        case Action::CopyTile:   if (t) copiedTile = t->tilePixels(menu.tile); break;
+        case Action::PasteTile:  if (t) t->setTilePixels(menu.tile, copiedTile); break;
+        case Action::RotateTile: if (t) t->rotateTile(menu.tile); break;
+        case Action::MirrorTile: if (t) t->mirrorTile(menu.tile); break;
+        case Action::None:       break;
         }
     };
 
@@ -879,15 +906,10 @@ int main(int, char**) {
                 if (menu.open) {
                     // Any click while the menu is open is consumed: run the item or dismiss.
                     if (e.button.button == SDL_BUTTON_LEFT) {
-                        // The dialogs keep the clicked world point; the new window's corner is
-                        // snapped to its tile size once that is known (see snapToTile).
                         int item = menu.itemAt(mx, my);
-                        int cx = (int)std::floor(menu.wx), cy = (int)std::floor(menu.wy);
-                        if (item == 0)
-                            dialog.show(cx, cy);  // asks for the size; the dialog creates it
-                        else if (item == 1 || item == 2)  // asks for the tileset to use
-                            mapDialog.show(cx, cy, tilesets, item == 2);
+                        if (item >= 0 && !menu.items[item].enabled) break;  // dimmed: stays open
                         menu.open = false;
+                        if (item >= 0) runContextAction(menu.items[item].action);
                         break;
                     }
                     menu.open = false;  // other buttons dismiss and carry on as usual
@@ -1039,9 +1061,10 @@ int main(int, char**) {
                     rightDown = false;
                     int px, py;
                     worldPixel(e.button.x, e.button.y, px, py);
-                    // The menu only on the empty background; over a window, a pick.
+                    // The add menu only on the empty background; over a window, a pick (which
+                    // opens the tile menu on a tileset with TileEdit).
                     if (hitTest(tilesets, cam, e.button.x, e.button.y).index < 0)
-                        menu.show(e.button.x, e.button.y, px, py, w, h);
+                        menu.showCanvas(e.button.x, e.button.y, px, py, w, h);
                     else
                         pickUnder(e.button.x, e.button.y, px, py);
                 } else if (e.button.button == SDL_BUTTON_LEFT && menuBar.isOpen()) {
@@ -1169,6 +1192,11 @@ int main(int, char**) {
                     else if (!e.key.repeat)              requestOpen({});
                     break;
                 case SDLK_f:      setTool(Tool::Fill); break;
+                case SDLK_r:  // rotate the picked tile, which is also the tile menu's
+                    if (tool != Tool::TileEdit || e.key.repeat || (e.key.keysym.mod & KMOD_CTRL)) break;
+                    menu.open = false;
+                    if (Tileset* t = findTileset(tilesets, pickTileset)) t->rotateTile(pickTile);
+                    break;
                 case SDLK_g:      showChrome = !showChrome; break;
                 case SDLK_n:
                     if ((e.key.keysym.mod & KMOD_CTRL) && !e.key.repeat) requestLeave(Leave::New);
