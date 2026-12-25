@@ -1,4 +1,4 @@
-// The system's "Open" and "Save As" file dialogs.
+// The system's "Open", "Save As" and "Select Folder" dialogs.
 #pragma once
 #include <SDL.h>
 #include <string>
@@ -10,3 +10,6 @@ std::string askSavePath(SDL_Window* owner, const std::string& current, bool& fai
 
 // The same, asking which existing project to open; starts in the folder of `current`.
 std::string askOpenPath(SDL_Window* owner, const std::string& current, bool& failed);
+
+// The same, asking for a folder to export to; starts in the folder `current`, if it exists.
+std::string askExportFolder(SDL_Window* owner, const std::string& current, bool& failed);

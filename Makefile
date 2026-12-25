@@ -9,7 +9,7 @@ OBJS     := $(patsubst src/%.cpp,build/obj/%.o,$(SRCS))
 
 CXXFLAGS := -std=c++17 -Wall -Wextra -g -I$(SDL2_DIR)/include -MMD -MP
 LDFLAGS  := -L$(SDL2_DIR)/lib/$(ARCH)
-LDLIBS   := -lSDL2 -lcomdlg32
+LDLIBS   := -lSDL2 -lcomdlg32 -lole32 -luuid
 # Add -mwindows to LDFLAGS for a release build without a console window.
 
 .PHONY: all run clean

@@ -10,6 +10,7 @@
 //   fill_scope=tileset      (tile, tileset or all)
 //   move_snap=1
 //   recent=C:\Art\hero.sprs    (UTF-8; one line per recent project, latest first)
+//   export=C:\Art\hero.sprs|C:\Game\img    (UTF-8; a project and its export folder, one line each)
 //   project=...                (from older versions, the last project: read as a recent one)
 // Unknown keys and bad values are ignored, so older and newer versions can share it.
 
@@ -32,10 +33,31 @@ static std::string preferredPath(const std::string& path) {
     return std::filesystem::u8path(path).make_preferred().u8string();
 }
 
+static bool samePath(const std::string& a, const std::string& b) {
+    return SDL_strcasecmp(a.c_str(), b.c_str()) == 0;  // Windows ignores case
+}
+
+std::string ToolSettings::exportFolder(const std::string& path) const {
+    const std::string p = preferredPath(path);
+    for (const auto& e : exports)
+        if (samePath(e.first, p)) return e.second;
+    return {};
+}
+
+void ToolSettings::setExportFolder(const std::string& path, const std::string& folder) {
+    const std::string p = preferredPath(path);
+    exports.erase(std::remove_if(exports.begin(), exports.end(), [&](const auto& e) {
+        return samePath(e.first, p);
+    }), exports.end());
+    if (folder.empty()) return;
+    exports.insert(exports.begin(), {p, folder});
+    if (exports.size() > MAX_EXPORTS) exports.resize(MAX_EXPORTS);
+}
+
 void ToolSettings::removeRecent(const std::string& path) {
     const std::string p = preferredPath(path);
     recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const std::string& other) {
-        return SDL_strcasecmp(other.c_str(), p.c_str()) == 0;  // Windows ignores case
+        return samePath(other, p);
     }), recent.end());
 }
 
@@ -68,6 +90,11 @@ ToolSettings loadToolSettings() {
             lastProject = value;
         } else if (key == "recent") {
             if (!value.empty() && s.recent.size() < ToolSettings::MAX_RECENT) s.recent.push_back(value);
+        } else if (key == "export") {
+            const size_t bar = value.find('|');  // which no Windows path can have
+            if (bar != std::string::npos && bar > 0 && bar + 1 < value.size() &&
+                s.exports.size() < ToolSettings::MAX_EXPORTS)
+                s.exports.push_back({value.substr(0, bar), value.substr(bar + 1)});
         } else if (key == "fill_scope") {
             for (int i = 0; i < PropertyBar::SCOPE_COUNT; ++i)
                 if (value == SCOPE_KEYS[i]) s.fillScope = (FillScope)i;
@@ -89,6 +116,7 @@ bool saveToolSettings(const ToolSettings& s) {
     std::fprintf(f, "fill_contiguous=%d\nfill_scope=%s\nmove_snap=%d\n", s.fillContiguous ? 1 : 0,
                  SCOPE_KEYS[(int)s.fillScope], s.moveSnap ? 1 : 0);
     for (const std::string& path : s.recent) std::fprintf(f, "recent=%s\n", path.c_str());
+    for (const auto& e : s.exports) std::fprintf(f, "export=%s|%s\n", e.first.c_str(), e.second.c_str());
     bool ok = std::fclose(f) == 0;
     if (!ok) std::fprintf(stderr, "Cannot write %s\n", path.c_str());
     return ok;

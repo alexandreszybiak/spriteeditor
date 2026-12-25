@@ -43,7 +43,7 @@ private:
 };
 
 // What an item of the menu bar does.
-enum class MenuAction { None, New, Open, Save, SaveAs, OpenRecent, Quit, Undo, Redo };
+enum class MenuAction { None, New, Open, Save, SaveAs, Export, ExportTo, OpenRecent, Quit, Undo, Redo };
 
 // Application menu bar along the top edge of the screen, above everything else: File and Edit.
 // Pressing a title opens its menu; releasing the button on an item runs it, so both click-click
@@ -52,16 +52,18 @@ enum class MenuAction { None, New, Open, Save, SaveAs, OpenRecent, Quit, Undo, R
 struct MenuBar {
     static constexpr int PAD = 10;                      // screen pixels, either side of a title
     static constexpr int ITEM_H = TEXT_H + 2 * 8;
-    static constexpr int MENU_COUNT = 2, MAX_ITEMS = 5;
+    static constexpr int MENU_COUNT = 2, MAX_ITEMS = 7;
     static constexpr int FILE_MENU = 0;                 // the menu with the recent projects
     static constexpr int NAME_MAX_W = 260, FOLDER_MAX_W = 360;  // longer ones are shortened
     struct Item { const char* label; const char* shortcut; MenuAction action; };
     struct Menu { const char* title; int count; Item items[MAX_ITEMS]; };
     static constexpr Menu MENUS[MENU_COUNT] = {
-        {"File", 5, {{"New", "Ctrl+N", MenuAction::New},
+        {"File", 7, {{"New", "Ctrl+N", MenuAction::New},
                      {"Open...", "Ctrl+O", MenuAction::Open},
                      {"Save", "Ctrl+S", MenuAction::Save},
                      {"Save As...", "Ctrl+Shift+S", MenuAction::SaveAs},
+                     {"Export Tilesets as PNG", "Ctrl+E", MenuAction::Export},
+                     {"Export Tilesets To...", "Ctrl+Shift+E", MenuAction::ExportTo},
                      {"Quit", "Alt+F4", MenuAction::Quit}}},
         {"Edit", 2, {{"Undo", "Ctrl+Z", MenuAction::Undo},
                      {"Redo", "Ctrl+Y", MenuAction::Redo}}},

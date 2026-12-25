@@ -1,6 +1,6 @@
 // SpriteEditor: infinite grid canvas with pan, zoom and pixel tilesets you can paint in.
 // Controls:
-//   Menus:   File (New, Open, Save, Save As, Quit, recent projects) and Edit (Undo, Redo) in the menu bar along the top edge;
+//   Menus:   File (New, Open, Save, Save As, Export, Quit, recent projects) and Edit (Undo, Redo) in the menu bar along the top edge;
 //            click a title, then an item, or press, drag and release. Esc or a click elsewhere
 //            closes the menu
 //   Pan:     middle-drag, right-drag, or hold Space + left-drag; arrow keys
@@ -123,6 +123,10 @@
 //            project without a file yet asks for one, as Save As does. Ctrl+Shift+S (Save As)
 //            asks for another file, which becomes the project's. The app always starts on
 //            an empty project
+//   Export:  Ctrl+E writes every tileset to a folder as <name>.png (its own pixels: no overlay
+//            color). The first time it asks for the folder, which is remembered for each
+//            project, also between runs once the project has a file; after that it replaces the
+//            files there at once. Ctrl+Shift+E (Export Tilesets To) asks for another folder
 //   Quit:    File > Quit, or closing the window (Alt+F4). With unsaved changes (to the
 //            windows; the view does not count) a dialog asks first: Save (Enter) saves then
 //            quits, Discard quits without saving, Cancel (Esc) goes back to editing
@@ -140,6 +144,7 @@
 #include "config.h"
 #include "details_panel.h"
 #include "dialogs.h"
+#include "export.h"
 #include "file_dialog.h"
 #include "grid.h"
 #include "history.h"
@@ -209,6 +214,7 @@ int main(int, char**) {
     // whenever one changes).
     ToolSettings toolSettings = loadToolSettings();
     std::string projectFile;  // what Save writes; empty for a new project: it asks
+    std::string exportFolder;  // where Export writes the PNGs; empty until chosen: it asks
     SavedView savedView;
     auto applyView = [&] {  // put the saved center point, if any, at the screen center
         if (savedView.zoom <= 0) { cam.reset(w, h); return; }
@@ -457,6 +463,13 @@ int main(int, char**) {
         if (toolSettings.recent != before) saveToolSettings(toolSettings);
     };
 
+    // Keep the export folder in the settings, for the project's file if it has one yet.
+    auto rememberExportFolder = [&] {
+        if (projectFile.empty() || toolSettings.exportFolder(projectFile) == exportFolder) return;
+        toolSettings.setExportFolder(projectFile, exportFolder);
+        saveToolSettings(toolSettings);
+    };
+
     // Write the project to `path`, which becomes its file, and say how it went in the HUD.
     auto saveTo = [&](const std::string& path) {
         SavedView view{cam.toWorldX(w / 2.0f), cam.toWorldY(h / 2.0f), cam.zoom};
@@ -464,6 +477,7 @@ int main(int, char**) {
         if (ok) {
             savedSnapshot = projectSnapshot(tilesets);
             setProjectFile(path);
+            rememberExportFolder();  // chosen before the project had this file
         }
         flashStatus(ok ? "SAVED" : "SAVE FAILED", !ok);
         return ok;
@@ -478,6 +492,46 @@ int main(int, char**) {
     };
     // Save, also from the unsaved changes dialog. A new project has no file yet: ask for one.
     auto saveNow = [&] { return projectFile.empty() ? saveAs() : saveTo(projectFile); };
+
+    // Export every tileset as a PNG to the project's export folder. Asks for the folder if there
+    // is none yet, if it is gone, or with `ask`.
+    auto exportNow = [&](bool ask) {
+        endDrags();
+        if (std::none_of(tilesets.begin(), tilesets.end(), [](const Tileset& t) { return t.paintable(); })) {
+            flashStatus("NO TILESETS TO EXPORT", true);
+            return;
+        }
+        std::string folder = exportFolder;
+        std::error_code ec;
+        if (ask || folder.empty() || !std::filesystem::is_directory(std::filesystem::u8path(folder), ec)) {
+            bool failed = false;
+            const std::string start = !folder.empty() ? folder
+                : std::filesystem::u8path(projectFile).parent_path().u8string();
+            folder = askExportFolder(window, start, failed);
+            if (failed) flashStatus("EXPORT FAILED", true);
+            if (folder.empty()) return;
+            // A newly chosen folder may hold someone else's files with these names.
+            const int existing = folder == exportFolder ? 0 : countExisting(folder, tilesets);
+            if (existing > 0) {
+                const SDL_MessageBoxButtonData buttons[] = {
+                    {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Replace"}};
+                const std::string text = std::to_string(existing) +
+                    (existing == 1 ? " file" : " files") + " in this folder will be replaced:\n" + folder;
+                const SDL_MessageBoxData box{SDL_MESSAGEBOX_WARNING, window, "Export Tilesets",
+                                             text.c_str(), 2, buttons, nullptr};
+                int button = 0;
+                if (SDL_ShowMessageBox(&box, &button) != 0) flashStatus("EXPORT FAILED", true);
+                if (button != 1) return;
+            }
+        }
+        const bool ok = exportTilesets(folder, tilesets);
+        if (ok) {
+            exportFolder = folder;
+            rememberExportFolder();
+        }
+        flashStatus(ok ? "EXPORTED" : "EXPORT FAILED", !ok);
+    };
 
     // Put another project's windows in place of the current ones, saved and with nothing to undo.
     auto replaceWindows = [&](std::vector<Tileset> windows) {
@@ -498,6 +552,7 @@ int main(int, char**) {
         replaceWindows({});
         nextTilesetId = nextTileMapId = nextViewerId = 1;
         projectFile.clear();
+        exportFolder.clear();
         cam.reset(w, h);
     };
     std::string openTarget;  // the recent project to open, empty to ask for a file
@@ -520,6 +575,7 @@ int main(int, char**) {
         }
         replaceWindows(std::move(windows));
         setProjectFile(path);
+        exportFolder = toolSettings.exportFolder(path);
         applyView();
         flashStatus("OPENED", false);
     };
@@ -626,6 +682,8 @@ int main(int, char**) {
             break;
         case MenuAction::Save:   saveNow(); break;
         case MenuAction::SaveAs: saveAs(); break;
+        case MenuAction::Export:   exportNow(false); break;
+        case MenuAction::ExportTo: exportNow(true); break;
         case MenuAction::Quit:   requestLeave(Leave::Quit); break;
         case MenuAction::Undo:   stepHistory(false); break;
         case MenuAction::Redo:   stepHistory(true); break;
@@ -1323,7 +1381,10 @@ int main(int, char**) {
                             t->setTilePixels(pickTile, copiedTile);
                     break;
                 case SDLK_b:      setTool(Tool::Brush); break;
-                case SDLK_e:      setTool(Tool::Eraser); break;
+                case SDLK_e:
+                    if (!(e.key.keysym.mod & KMOD_CTRL)) setTool(Tool::Eraser);
+                    else if (!e.key.repeat)              exportNow(e.key.keysym.mod & KMOD_SHIFT);
+                    break;
                 case SDLK_d:  // deselect the pixels picked with the magic wand
                     if (!(e.key.keysym.mod & KMOD_CTRL) || e.key.repeat) break;
                     menu.open = false;
